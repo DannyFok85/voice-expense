@@ -16,7 +16,7 @@ protocol ExpenseParserProtocol {
 
 struct LocalExpenseParser: ExpenseParserProtocol {
     private static let categoryKeywords: [(String, [String])] = [
-        ("餐飲", ["奶茶", "咖啡", "茶", "飲", "喝", "食", "吃", "飯", "麵", "粉", "早餐", "午餐", "晚餐", "宵夜", "下午茶", "外賣", "麥當勞", "肯德基", "茶餐廳", "壽司", "火鍋", "燒烤", "麵包", "蛋糕", "甜品", "雪糕", "水果", "飲料", "水", "酒", "拉麵", "米線", "便當", "手搖", "星巴克", "starbucks", "cafe"]),
+        ("餐飲", ["奶茶", "咖啡", "茶", "飲", "喝", "食", "吃", "飯", "麵", "粉", "早餐", "午餐", "晚餐", "宵夜", "下午茶", "外賣", "麥當勞", "肯德基", "茶餐廳", "壽司", "火鍋", "燒烤", "麵包", "蛋糕", "甜品", "雪糕", "水果", "飲料", "水", "酒", "拉麵", "米線", "便當", "手搖", "星巴克", "starbucks", "cafe", "可樂", "汽水", "雪碧", "檸檬茶", "檸茶", "燒賣", "魚蛋", "點心", "零食", "薯片", "朱古力"]),
         ("交通", ["的士", "計程車", "uber", "地鐵", "港鐵", "mtr", "巴士", "公車", "小巴", "火車", "高鐵", "機票", "油錢", "入油", "加油", "停車", "泊車", "八達通", "悠遊卡", "車費", "搭車", "坐車", "船", "渡輪"]),
         ("購物", ["衫", "衣", "褲", "鞋", "袋", "包", "帽", "錶", "淘寶", "網購", "amazon", "買野", "化妝品", "護膚品", "香水", "耳機", "手機", "電腦", "配件", "禮物", "書", "文具"]),
         ("日用品", ["超市", "百佳", "惠康", "759", "萬寧", "屈臣氏", "全聯", "7-11", "紙巾", "洗頭水", "沐浴露", "牙膏", "洗衣液", "日用品", "雜貨"]),
@@ -43,8 +43,8 @@ struct LocalExpenseParser: ExpenseParserProtocol {
 
         let (baseDate, withoutGlobalDate) = extractDate(from: stripPrefix(trimmed))
 
-        // Split on natural multi-item connectors
-        let splitPattern = "\\s*(?:同埋|仲有|加埋|還有|以及|另外|加上|[，,、；;])\\s*"
+        // Split on natural multi-item connectors (safe because we require >= 2 priced items)
+        let splitPattern = "\\s*(?:同埋|仲有|加埋|還有|以及|另外|加上|同|跟|加|[，,、；;])\\s*"
         let rawParts = splitByRegex(withoutGlobalDate, pattern: splitPattern)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
