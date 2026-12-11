@@ -1,10 +1,69 @@
 import Foundation
+import Security
+
+/// Secure iOS Keychain storage for API Key (with automatic migration from UserDefaults).
+enum KeychainHelper {
+    private static let service = "com.voiceexpense.app"
+    private static let account = "directAPIKey"
+
+    static func save(_ value: String) {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        delete()
+        guard !trimmed.isEmpty, let data = trimmed.data(using: .utf8) else { return }
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecValueData as String: data
+        ]
+        SecItemAdd(query as CFDictionary, nil)
+    }
+
+    static func load() -> String {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var item: CFTypeRef?
+        if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+           let data = item as? Data,
+           let str = String(data: data, encoding: .utf8), !str.isEmpty {
+            return str
+        }
+        // Seamless one-time migration from legacy UserDefaults
+        if let legacy = UserDefaults.standard.string(forKey: "directAPIKey"),
+           !legacy.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            save(legacy)
+            UserDefaults.standard.removeObject(forKey: "directAPIKey")
+            return legacy.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return ""
+    }
+
+    static func delete() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        SecItemDelete(query as CFDictionary)
+        UserDefaults.standard.removeObject(forKey: "directAPIKey")
+    }
+
+    static func maskedKey() -> String {
+        let key = load()
+        guard key.count >= 8 else { return key.isEmpty ? "未設定" : "••••••••" }
+        return "\(key.prefix(3))••••••••\(key.suffix(4))"
+    }
+}
 
 /// Direct iPhone -> DeepSeek / OpenAI-compatible API client (Zero PC / Zero Server needed).
 enum DirectAIService {
     static var hasAPIKey: Bool {
-        let key = (UserDefaults.standard.string(forKey: "directAPIKey") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return !key.isEmpty
+        !KeychainHelper.load().isEmpty
     }
 
     static func ask(
@@ -13,7 +72,7 @@ enum DirectAIService {
         monthlyBudget: Double,
         currency: String
     ) async -> String? {
-        let apiKey = (UserDefaults.standard.string(forKey: "directAPIKey") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let apiKey = KeychainHelper.load()
         guard !apiKey.isEmpty else { return nil }
 
         let rawURL = (UserDefaults.standard.string(forKey: "directBaseURL") ?? "https://api.deepseek.com/chat/completions")

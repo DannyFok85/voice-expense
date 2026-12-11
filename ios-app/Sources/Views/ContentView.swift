@@ -863,38 +863,18 @@ struct SettingsView: View {
                     }
                 }
 
-                Section("AI 助手設定（免電腦直連真 AI）") {
-                    SecureField("貼上 DeepSeek / OpenAI API Key", text: $directAPIKey)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    if !directAPIKey.isEmpty {
-                        TextField("API 網址", text: $directBaseURL)
-                            .font(.caption)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        TextField("模型名稱（如 deepseek-flash）", text: $directModel)
-                            .font(.caption)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        Label("已啟用手機直連真 AI（免開電腦、24小時秒回）", systemImage: "checkmark.circle.fill")
-                            .font(.caption)
-                            .foregroundStyle(Color.green)
-                    } else {
-                        Toggle("改用私人電腦伺服器（Hermes）", isOn: $useCloudAI)
-                        if useCloudAI {
-                            TextField("https://...", text: $aiServerURL)
-                                .keyboardType(.URL)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                        } else {
-                            Text("未填 API Key 時自動使用 100% 離線快捷查帳。")
+                Section("AI 引擎與語音") {
+                    NavigationLink {
+                        AISettingsDetailView()
+                    } label: {
+                        HStack {
+                            Label("AI 引擎設定", systemImage: "sparkles")
+                            Spacer()
+                            Text(DirectAIService.hasAPIKey ? "已加密連線" : (useCloudAI ? "私人伺服器" : "離線模式"))
                                 .font(.caption)
-                                .foregroundStyle(Color.secondary)
+                                .foregroundStyle(DirectAIService.hasAPIKey ? Color.green : Color.secondary)
                         }
                     }
-                }
-
-                Section("語音回覆風格") {
                     Picker("語音確認長度", selection: $voiceReplyStyle) {
                         Text("詳細播報（項目＋金額＋分類）").tag("detailed")
                         Text("極簡確認（例如：記咗 HK$30）").tag("brief")
@@ -1057,6 +1037,80 @@ struct SettingsView: View {
             lines.append("\(ExpenseCategory.icon(for: row.cat)) \(row.cat)：\(currency)\(String(format: "%.0f", row.sum))（\(row.count) 筆）")
         }
         return lines.joined(separator: "\n")
+    }
+}
+
+struct AISettingsDetailView: View {
+    @AppStorage("directBaseURL") private var directBaseURL: String = "https://api.deepseek.com/chat/completions"
+    @AppStorage("directModel") private var directModel: String = "deepseek-flash"
+    @AppStorage("useCloudAI") private var useCloudAI: Bool = false
+    @AppStorage("aiServerURL") private var aiServerURL: String = "https://nova-satisfied-assumptions-genetics.trycloudflare.com"
+
+    @State private var newKeyInput: String = ""
+    @State private var maskedDisplay: String = KeychainHelper.maskedKey()
+    @State private var hasKey: Bool = DirectAIService.hasAPIKey
+
+    var body: some View {
+        Form {
+            Section {
+                HStack {
+                    Text("Keychain 加密狀態")
+                    Spacer()
+                    Text(hasKey ? maskedDisplay : "未設定")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(hasKey ? Color.green : Color.secondary)
+                }
+
+                SecureField(hasKey ? "輸入新 API Key 以覆蓋" : "貼上 DeepSeek / OpenAI API Key", text: $newKeyInput)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+
+                Button("安全儲存至 iOS 鑰匙圈") {
+                    KeychainHelper.save(newKeyInput)
+                    newKeyInput = ""
+                    hasKey = DirectAIService.hasAPIKey
+                    maskedDisplay = KeychainHelper.maskedKey()
+                }
+                .disabled(newKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                if hasKey {
+                    Button("清除已儲存的 API Key", role: .destructive) {
+                        KeychainHelper.delete()
+                        hasKey = false
+                        maskedDisplay = "未設定"
+                    }
+                }
+            } header: {
+                Text("直連真 AI（免電腦）")
+            } footer: {
+                Text("API Key 以 iOS 系統 Keychain 加密儲存，不會在主設定頁暴露，截圖安全無憂。")
+            }
+
+            if hasKey {
+                Section("進階模型設定") {
+                    TextField("API 網址", text: $directBaseURL)
+                        .font(.caption)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    TextField("模型名稱（如 deepseek-flash）", text: $directModel)
+                        .font(.caption)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+            } else {
+                Section("備用：私人電腦伺服器（Hermes）") {
+                    Toggle("連通私人電腦伺服器", isOn: $useCloudAI)
+                    if useCloudAI {
+                        TextField("https://...", text: $aiServerURL)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    }
+                }
+            }
+        }
+        .navigationTitle("AI 引擎設定")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
