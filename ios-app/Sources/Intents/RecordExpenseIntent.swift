@@ -127,6 +127,80 @@ struct QueryExpenseIntent: AppIntent {
     }
 }
 
+struct AskAIExpenseIntent: AppIntent {
+    static var title: LocalizedStringResource = "問財務助手"
+    static var description = IntentDescription("免開屏、免開 App，直接用語音詢問 Hermes 財務助手並語音回覆。")
+    static var openAppWhenRun: Bool = false
+
+    @Parameter(
+        title: "問題",
+        description: "例如：我今個月飲奶茶洗咗幾多錢？",
+        requestValueDialog: IntentDialog("請問想問咩帳務問題？")
+    )
+    var question: String
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        let context = ExpenseStore.sharedContainer.mainContext
+        let descriptor = FetchDescriptor<ExpenseItem>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
+        let all = (try? context.fetch(descriptor)) ?? []
+
+        let cal = Calendar.current
+        let monthItems = all.filter { cal.isDate($0.createdAt, equalTo: .now, toGranularity: .month) }
+        let spending = monthItems.filter { !$0.isIncome }
+        let income = monthItems.filter { $0.isIncome }
+        let totalSpend = spending.reduce(0) { $0 + $1.amount }
+        let totalIncome = income.reduce(0) { $0 + $1.amount }
+
+        let currency = UserDefaults.standard.string(forKey: "currency") ?? "HK$"
+        let budget = UserDefaults.standard.double(forKey: "monthlyBudget")
+        let activeBudget = budget > 0 ? budget : 5000
+
+        let f = DateFormatter()
+        f.dateFormat = "MM-dd HH:mm"
+        var lines: [String] = [
+            "幣別：\(currency)，每月預算：\(Int(activeBudget))",
+            "本月總支出：\(String(format: "%.2f", totalSpend))（\(spending.count)筆），本月總收入：\(String(format: "%.2f", totalIncome))",
+            "近期明細（最多80筆）："
+        ]
+        for item in monthItems.prefix(80) {
+            let typeStr = item.isIncome ? "收入" : "支出"
+            lines.append("- \(f.string(from: item.createdAt)) [\(typeStr)/\(item.category)/\(item.tag)] \(item.title): \(item.amount)")
+        }
+        let summary = lines.joined(separator: "\n")
+
+        let storedURL = UserDefaults.standard.string(forKey: "aiServerURL")
+            ?? "https://nova-satisfied-assumptions-genetics.trycloudflare.com"
+        let base = storedURL.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+
+        guard let url = URL(string: "\(base)/api/ai/chat") else {
+            let msg = "伺服器網址設定有誤，請在 App 設定檢查。"
+            return .result(value: msg, dialog: IntentDialog("\(msg)"))
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 30
+        let body: [String: String] = ["question": question, "summary": summary]
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+
+        do {
+            let (data, _) = try await URLSession.shared.data(for: request)
+            if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let rawReply = (json["reply"] as? String) ?? (json["error"] as? String) {
+                let spoken = rawReply.replacingOccurrences(of: "**", with: "")
+                return .result(value: spoken, dialog: IntentDialog("\(spoken)"))
+            }
+            let msg = "伺服器回傳格式異常。"
+            return .result(value: msg, dialog: IntentDialog("\(msg)"))
+        } catch {
+            let msg = "連唔到伺服器，請確認電腦通道已開啟。"
+            return .result(value: msg, dialog: IntentDialog("\(msg)"))
+        }
+    }
+}
+
 struct VoiceExpenseShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
@@ -153,6 +227,15 @@ struct VoiceExpenseShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "取消上一筆",
             systemImageName: "arrow.uturn.backward"
+        )
+        AppShortcut(
+            intent: AskAIExpenseIntent(),
+            phrases: [
+                "問 \(.applicationName) 助手",
+                "用 \(.applicationName) 問AI"
+            ],
+            shortTitle: "問財務助手",
+            systemImageName: "sparkles"
         )
     }
 }

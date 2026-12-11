@@ -4,6 +4,7 @@ import os
 import re
 import socket
 import subprocess
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -15,7 +16,51 @@ PUBLIC_DIR = Path(__file__).parent / "public"
 PORT = int(os.environ.get("PORT", "8765"))
 HERMES_EXE = Path(os.environ.get("LOCALAPPDATA", r"C:\Users\hurry\AppData\Local")) / "hermes" / "bin" / "hermes.exe"
 HERMES_PROFILE = os.environ.get("HERMES_PROFILE", "expense-assistant")
+HERMES_PROFILE_DIR = Path(os.environ.get("LOCALAPPDATA", r"C:\Users\hurry\AppData\Local")) / "hermes" / "profiles" / HERMES_PROFILE
 ANSI_RE = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
+
+
+def load_hermes_env(key: str) -> str:
+    env_file = HERMES_PROFILE_DIR / ".env"
+    if not env_file.is_file():
+        return ""
+    for line in env_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+        if line.startswith(f"{key}="):
+            return line.split("=", 1)[1].strip().strip('"').strip("'")
+    return ""
+
+
+def call_fast_deepseek(question: str, summary: str) -> str | None:
+    api_key = os.environ.get("DEEPSEEK_API_KEY") or load_hermes_env("DEEPSEEK_API_KEY")
+    if not api_key:
+        return None
+    soul_path = HERMES_PROFILE_DIR / "SOUL.md"
+    system_prompt = (
+        soul_path.read_text(encoding="utf-8", errors="ignore").strip()
+        if soul_path.is_file()
+        else "你是用戶 iPhone 語音記帳本的廣東話私人財務助手，請用簡潔親切的廣東話直接回答。"
+    )
+    payload = {
+        "model": os.environ.get("HERMES_MODEL", "deepseek-flash"),
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": f"以下是我的帳務資料：\n{summary}\n\n問題：{question}"},
+        ],
+        "temperature": 0.3,
+        "max_tokens": 512,
+    }
+    req = urllib.request.Request(
+        "https://api.deepseek.com/chat/completions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=25) as resp:
+        res = json.loads(resp.read().decode("utf-8"))
+        return res["choices"][0]["message"]["content"].strip()
 
 
 def get_lan_ip() -> str:
@@ -113,16 +158,23 @@ class ExpenseHandler(BaseHTTPRequestHandler):
                 self.send_json({"ok": False, "error": "請輸入問題"}, 400)
                 return
             summary = str(data.get("summary", "")).strip()
+            try:
+                fast_reply = call_fast_deepseek(question, summary)
+                if fast_reply:
+                    self.send_json({"ok": True, "reply": fast_reply})
+                    return
+            except Exception:
+                pass
             prompt = (
-                f"以下是用戶 iPhone 語音記帳本的帳務資料：\n{summary}\n\n"
-                f"用戶問題：{question}\n"
-                f"請直接用簡潔親切的廣東話／繁體中文回答，適合手機閱讀。"
+                f"你是用戶 iPhone 語音記帳本的廣東話私人財務助手。不要呼叫任何工具或執行指令，直接根據以下資料心算並用簡潔親切的廣東話回答（適合手機閱讀）：\n"
+                f"{summary}\n\n"
+                f"用戶問題：{question}"
             )
             try:
                 hermes_cmd = str(HERMES_EXE) if HERMES_EXE.is_file() else "hermes"
                 hermes_model = os.environ.get("HERMES_MODEL", "deepseek-flash")
                 proc = subprocess.run(
-                    [hermes_cmd, "-p", HERMES_PROFILE, "-m", hermes_model, "chat", "-q", prompt],
+                    [hermes_cmd, "-p", HERMES_PROFILE, "-m", hermes_model, "--reasoning", "low", "chat", "-q", prompt],
                     capture_output=True,
                     text=True,
                     encoding="utf-8",
@@ -131,10 +183,11 @@ class ExpenseHandler(BaseHTTPRequestHandler):
                 )
                 raw_out = (proc.stdout or "").strip()
                 clean = ANSI_RE.sub("", raw_out).strip()
-                # Strip Hermes CLI Query echo header and Session/Duration footer
                 if "Resume this session with:" in clean:
                     clean = clean.split("Resume this session with:", 1)[0].strip()
-                if "Query:" in clean:
+                if "☤ Hermes" in clean:
+                    clean = clean.rsplit("☤ Hermes", 1)[1].strip()
+                elif "Query:" in clean:
                     parts = clean.split("請直接用簡潔親切的廣東話／繁體中文回答，適合手機閱讀。", 1)
                     if len(parts) == 2:
                         clean = parts[1].strip()
@@ -219,16 +272,23 @@ class ExpenseHandler(BaseHTTPRequestHandler):
                 self.send_json({"ok": False, "error": "請輸入問題"}, 400)
                 return
             summary = str(data.get("summary", "")).strip()
+            try:
+                fast_reply = call_fast_deepseek(question, summary)
+                if fast_reply:
+                    self.send_json({"ok": True, "reply": fast_reply})
+                    return
+            except Exception:
+                pass
             prompt = (
-                f"以下是用戶 iPhone 語音記帳本的帳務資料：\n{summary}\n\n"
-                f"用戶問題：{question}\n"
-                f"請直接用簡潔親切的廣東話／繁體中文回答，適合手機閱讀。"
+                f"你是用戶 iPhone 語音記帳本的廣東話私人財務助手。不要呼叫任何工具或執行指令，直接根據以下資料心算並用簡潔親切的廣東話回答（適合手機閱讀）：\n"
+                f"{summary}\n\n"
+                f"用戶問題：{question}"
             )
             try:
                 hermes_cmd = str(HERMES_EXE) if HERMES_EXE.is_file() else "hermes"
                 hermes_model = os.environ.get("HERMES_MODEL", "deepseek-flash")
                 proc = subprocess.run(
-                    [hermes_cmd, "-p", HERMES_PROFILE, "-m", hermes_model, "chat", "-q", prompt],
+                    [hermes_cmd, "-p", HERMES_PROFILE, "-m", hermes_model, "--reasoning", "low", "chat", "-q", prompt],
                     capture_output=True,
                     text=True,
                     encoding="utf-8",
@@ -237,10 +297,11 @@ class ExpenseHandler(BaseHTTPRequestHandler):
                 )
                 raw_out = (proc.stdout or "").strip()
                 clean = ANSI_RE.sub("", raw_out).strip()
-                # Strip Hermes CLI Query echo header and Session/Duration footer
                 if "Resume this session with:" in clean:
                     clean = clean.split("Resume this session with:", 1)[0].strip()
-                if "Query:" in clean:
+                if "☤ Hermes" in clean:
+                    clean = clean.rsplit("☤ Hermes", 1)[1].strip()
+                elif "Query:" in clean:
                     parts = clean.split("請直接用簡潔親切的廣東話／繁體中文回答，適合手機閱讀。", 1)
                     if len(parts) == 2:
                         clean = parts[1].strip()
