@@ -5,11 +5,13 @@ struct ParsedExpense {
     let title: String
     let category: String
     let rawText: String
+    let date: Date
 }
 
 /// Phase 2 extension point: swap in a server AI parser when ready.
 protocol ExpenseParserProtocol {
     func parse(_ rawText: String) -> ParsedExpense
+    func parseMultiple(_ rawText: String) -> [ParsedExpense]
 }
 
 struct LocalExpenseParser: ExpenseParserProtocol {
@@ -18,7 +20,7 @@ struct LocalExpenseParser: ExpenseParserProtocol {
         ("交通", ["的士", "計程車", "uber", "地鐵", "港鐵", "mtr", "巴士", "公車", "小巴", "火車", "高鐵", "機票", "油錢", "入油", "加油", "停車", "泊車", "八達通", "悠遊卡", "車費", "搭車", "坐車", "船", "渡輪"]),
         ("購物", ["衫", "衣", "褲", "鞋", "袋", "包", "帽", "錶", "淘寶", "網購", "amazon", "買野", "化妝品", "護膚品", "香水", "耳機", "手機", "電腦", "配件", "禮物", "書", "文具"]),
         ("日用品", ["超市", "百佳", "惠康", "759", "萬寧", "屈臣氏", "全聯", "7-11", "紙巾", "洗頭水", "沐浴露", "牙膏", "洗衣液", "日用品", "雜貨"]),
-        ("娛樂", ["戲飛", "電影", "唱k", "遊戲", "game", "switch", "ps5", "steam", "netflix", "spotify", "演唱會", "門票", "旅遊", "酒店", "按摩", "健身"]),
+        ("娛樂", ["戲飛", "電影", "唱k", "遊戲", "game", "switch", "ps5", "steam", "netflix", "spotify", "youtube", "演唱會", "門票", "旅遊", "酒店", "按摩", "健身"]),
         ("醫療", ["醫生", "睇醫生", "診所", "醫院", "藥", "藥房", "牙醫", "體檢", "保健品"]),
         ("居住", ["租", "房租", "水費", "電費", "煤氣", "管理費", "上網", "寬頻", "電話費", "月費"])
     ]
@@ -35,9 +37,39 @@ struct LocalExpenseParser: ExpenseParserProtocol {
 
     private static let currencyWords = "(?:蚊雞|蚊|紋|文|元|塊錢|塊|块|港幣|港紙|港元|台幣|人民幣|hkd|twd|rmb|cny|usd|\\$)"
 
+    func parseMultiple(_ rawText: String) -> [ParsedExpense] {
+        let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+
+        let (baseDate, withoutGlobalDate) = extractDate(from: stripPrefix(trimmed))
+
+        // Split on natural multi-item connectors
+        let splitPattern = "\\s*(?:同埋|仲有|加埋|還有|以及|另外|加上|[，,、；;])\\s*"
+        let rawParts = splitByRegex(withoutGlobalDate, pattern: splitPattern)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        if rawParts.count <= 1 {
+            return [parseSingle(withoutGlobalDate, rawText: trimmed, fallbackDate: baseDate)]
+        }
+
+        // Only keep split if at least 2 parts contain a valid amount
+        let parsedParts = rawParts.map { parseSingle($0, rawText: trimmed, fallbackDate: baseDate) }
+        let pricedCount = parsedParts.filter { $0.amount > 0 }.count
+        if pricedCount >= 2 {
+            return parsedParts.filter { $0.amount > 0 }
+        }
+        return [parseSingle(withoutGlobalDate, rawText: trimmed, fallbackDate: baseDate)]
+    }
+
     func parse(_ rawText: String) -> ParsedExpense {
         let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleaned = stripPrefix(trimmed)
+        let (date, cleaned) = extractDate(from: stripPrefix(trimmed))
+        return parseSingle(cleaned, rawText: trimmed, fallbackDate: date)
+    }
+
+    private func parseSingle(_ input: String, rawText: String, fallbackDate: Date) -> ParsedExpense {
+        let (itemDate, cleaned) = extractDate(from: input, defaultDate: fallbackDate)
 
         var amount: Double?
         var matchedRange: Range<String.Index>?
@@ -91,7 +123,28 @@ struct LocalExpenseParser: ExpenseParserProtocol {
         }
 
         let category = detectCategory(cleaned)
-        return ParsedExpense(amount: finalAmount, title: title, category: category, rawText: trimmed)
+        return ParsedExpense(amount: finalAmount, title: title, category: category, rawText: rawText, date: itemDate)
+    }
+
+    private func extractDate(from text: String, defaultDate: Date = .now) -> (Date, String) {
+        let cal = Calendar.current
+        let rules: [(String, Int)] = [
+            ("大前日|大前天", -3),
+            ("前日|前天", -2),
+            ("尋日|寻日|昨日|昨天|琴日", -1),
+            ("今日|今天", 0)
+        ]
+        for (pattern, offset) in rules {
+            if let regex = try? NSRegularExpression(pattern: pattern),
+               let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..<text.endIndex, in: text)),
+               let range = Range(match.range, in: text) {
+                let targetDate = cal.date(byAdding: .day, value: offset, to: .now) ?? defaultDate
+                var updated = text
+                updated.removeSubrange(range)
+                return (targetDate, updated.trimmingCharacters(in: .whitespaces))
+            }
+        }
+        return (defaultDate, text)
     }
 
     private func stripPrefix(_ text: String) -> String {
@@ -160,6 +213,23 @@ struct LocalExpenseParser: ExpenseParserProtocol {
     private struct RegexResult {
         let fullRange: Range<String.Index>
         let groups: [String]
+    }
+
+    private func splitByRegex(_ text: String, pattern: String) -> [String] {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [text] }
+        let nsRange = NSRange(text.startIndex..<text.endIndex, in: text)
+        let matches = regex.matches(in: text, range: nsRange)
+        guard !matches.isEmpty else { return [text] }
+        var parts: [String] = []
+        var lastIndex = text.startIndex
+        for m in matches {
+            if let r = Range(m.range, in: text) {
+                parts.append(String(text[lastIndex..<r.lowerBound]))
+                lastIndex = r.upperBound
+            }
+        }
+        parts.append(String(text[lastIndex...]))
+        return parts
     }
 
     private func firstMatch(in text: String, pattern: String) -> RegexResult? {

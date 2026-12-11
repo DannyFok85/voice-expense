@@ -35,6 +35,34 @@ final class ExpenseItem {
     }
 }
 
+@Model
+final class RecurringExpense {
+    var id: UUID
+    var title: String
+    var amount: Double
+    var category: String
+    var dayOfMonth: Int
+    var lastAppliedMonth: String // "yyyy-MM"
+    var isEnabled: Bool
+
+    init(
+        title: String,
+        amount: Double,
+        category: String = "居住",
+        dayOfMonth: Int = 1,
+        lastAppliedMonth: String = "",
+        isEnabled: Bool = true
+    ) {
+        self.id = UUID()
+        self.title = title
+        self.amount = (amount * 100).rounded() / 100
+        self.category = category
+        self.dayOfMonth = max(1, min(28, dayOfMonth))
+        self.lastAppliedMonth = lastAppliedMonth
+        self.isEnabled = isEnabled
+    }
+}
+
 enum ExpenseCategory: String, CaseIterable, Identifiable {
     case food = "餐飲"
     case transport = "交通"
