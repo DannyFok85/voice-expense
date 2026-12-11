@@ -36,7 +36,7 @@ struct ContentView: View {
                         Label("統計", systemImage: "chart.pie.fill")
                     }
 
-                AIAssistantPlaceholderView()
+                AIAssistantView()
                     .tabItem {
                         Label("AI 助手", systemImage: "sparkles")
                     }
@@ -749,6 +749,7 @@ struct SettingsView: View {
     @AppStorage("requireFaceID") private var requireFaceID: Bool = false
     @AppStorage("dailyReminderEnabled") private var dailyReminderEnabled: Bool = false
     @AppStorage("dailyReminderHour") private var dailyReminderHour: Int = 21
+    @AppStorage("aiServerURL") private var aiServerURL: String = "https://nova-satisfied-assumptions-genetics.trycloudflare.com"
 
     let selectedMonth: Date
     @State private var showAddBill = false
@@ -759,6 +760,13 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section("Hermes AI 伺服器設定") {
+                    TextField("https://...", text: $aiServerURL)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+
                 Section("外觀與隱私") {
                     Picker("介面外觀", selection: $appearanceMode) {
                         Text("跟隨系統").tag("system")

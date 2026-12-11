@@ -1,7 +1,9 @@
 import json
 import mimetypes
 import os
+import re
 import socket
+import subprocess
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -11,6 +13,9 @@ from parser import parse_voice_expense
 
 PUBLIC_DIR = Path(__file__).parent / "public"
 PORT = int(os.environ.get("PORT", "8765"))
+HERMES_EXE = Path(os.environ.get("LOCALAPPDATA", r"C:\Users\hurry\AppData\Local")) / "hermes" / "bin" / "hermes.exe"
+HERMES_PROFILE = os.environ.get("HERMES_PROFILE", "expense-assistant")
+ANSI_RE = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
 
 
 def get_lan_ip() -> str:
@@ -101,6 +106,41 @@ class ExpenseHandler(BaseHTTPRequestHandler):
             })
             return
 
+        if path == "/api/ai/chat":
+            data, _ = self.read_json_or_text()
+            question = str(data.get("question", "")).strip()
+            if not question:
+                self.send_json({"ok": False, "error": "請輸入問題"}, 400)
+                return
+            summary = str(data.get("summary", "")).strip()
+            prompt = (
+                f"以下是用戶 iPhone 語音記帳本的帳務資料：\n{summary}\n\n"
+                f"用戶問題：{question}\n"
+                f"請直接用簡潔親切的廣東話／繁體中文回答，適合手機閱讀。"
+            )
+            try:
+                hermes_cmd = str(HERMES_EXE) if HERMES_EXE.is_file() else "hermes"
+                proc = subprocess.run(
+                    [hermes_cmd, "-p", HERMES_PROFILE, "chat", "-q", prompt],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=90,
+                )
+                raw_out = (proc.stdout or "").strip()
+                clean = ANSI_RE.sub("", raw_out).strip()
+                if not clean:
+                    err = ANSI_RE.sub("", (proc.stderr or "")).strip()
+                    self.send_json({"ok": False, "error": err or "Hermes 沒有回傳內容"}, 502)
+                    return
+                self.send_json({"ok": True, "reply": clean})
+            except subprocess.TimeoutExpired:
+                self.send_json({"ok": False, "error": "AI 回應逾時，請稍後再試"}, 504)
+            except Exception as exc:
+                self.send_json({"ok": False, "error": f"呼叫 Hermes 失敗: {exc}"}, 500)
+            return
+
         if path == "/api/voice":
             text = (qs.get("text") or [""])[0]
             self.handle_voice_record(text, source="siri")
@@ -162,6 +202,41 @@ class ExpenseHandler(BaseHTTPRequestHandler):
         parsed_url = urlparse(self.path)
         path = parsed_url.path
         qs = parse_qs(parsed_url.query)
+
+        if path == "/api/ai/chat":
+            data, _ = self.read_json_or_text()
+            question = str(data.get("question", "")).strip()
+            if not question:
+                self.send_json({"ok": False, "error": "請輸入問題"}, 400)
+                return
+            summary = str(data.get("summary", "")).strip()
+            prompt = (
+                f"以下是用戶 iPhone 語音記帳本的帳務資料：\n{summary}\n\n"
+                f"用戶問題：{question}\n"
+                f"請直接用簡潔親切的廣東話／繁體中文回答，適合手機閱讀。"
+            )
+            try:
+                hermes_cmd = str(HERMES_EXE) if HERMES_EXE.is_file() else "hermes"
+                proc = subprocess.run(
+                    [hermes_cmd, "-p", HERMES_PROFILE, "chat", "-q", prompt],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=90,
+                )
+                raw_out = (proc.stdout or "").strip()
+                clean = ANSI_RE.sub("", raw_out).strip()
+                if not clean:
+                    err = ANSI_RE.sub("", (proc.stderr or "")).strip()
+                    self.send_json({"ok": False, "error": err or "Hermes 沒有回傳內容"}, 502)
+                    return
+                self.send_json({"ok": True, "reply": clean})
+            except subprocess.TimeoutExpired:
+                self.send_json({"ok": False, "error": "AI 回應逾時，請稍後再試"}, 504)
+            except Exception as exc:
+                self.send_json({"ok": False, "error": f"呼叫 Hermes 失敗: {exc}"}, 500)
+            return
 
         if path == "/api/voice":
             data, raw_text = self.read_json_or_text()
