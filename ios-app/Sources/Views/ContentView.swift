@@ -11,9 +11,11 @@ struct ContentView: View {
 
     @AppStorage("appearanceMode") private var appearanceMode: String = "system"
     @AppStorage("requireFaceID") private var requireFaceID: Bool = false
+    @AppStorage("hasSeenOnboarding") private var hasSeenOnboarding: Bool = false
 
     @State private var selectedMonth: Date = .now
     @State private var isUnlocked: Bool = false
+    @State private var showOnboarding: Bool = false
 
     private var colorScheme: ColorScheme? {
         switch appearanceMode {
@@ -55,11 +57,15 @@ struct ContentView: View {
         .preferredColorScheme(colorScheme)
         .onAppear {
             applyDueRecurringBills()
+            if !hasSeenOnboarding { showOnboarding = true }
             if requireFaceID && !isUnlocked {
                 authenticate()
             } else {
                 isUnlocked = true
             }
+        }
+        .sheet(isPresented: $showOnboarding) {
+            OnboardingView()
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .background && requireFaceID {
@@ -147,6 +153,7 @@ struct ExpensesHomeView: View {
     @State private var searchText: String = ""
     @State private var editingItem: ExpenseItem?
     @State private var showReceiptScanner: Bool = false
+    @StateObject private var quickVoice = VoiceInputManager()
 
     private var monthItems: [ExpenseItem] {
         let cal = Calendar.current
@@ -237,6 +244,40 @@ struct ExpensesHomeView: View {
             }
             .sheet(isPresented: $showReceiptScanner) {
                 ReceiptScannerSheet()
+            }
+            .overlay(alignment: .bottomTrailing) {
+                Button {
+                    let impact = UIImpactFeedbackGenerator(style: .medium)
+                    impact.impactOccurred()
+                    quickVoice.toggleRecording { spoken in
+                        quickInput = spoken
+                        addQuickExpense()
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: quickVoice.isRecording ? "stop.fill" : "mic.fill")
+                            .font(.title3.bold())
+                        if quickVoice.isRecording {
+                            Text("講完按此儲存")
+                                .font(.caption.bold())
+                        }
+                    }
+                    .foregroundStyle(Color.white)
+                    .padding(.horizontal, quickVoice.isRecording ? 16 : 18)
+                    .padding(.vertical, 16)
+                    .background(
+                        (quickVoice.isRecording ? Color.red : Color.blue).gradient,
+                        in: Capsule()
+                    )
+                    .shadow(color: (quickVoice.isRecording ? Color.red : Color.blue).opacity(0.4), radius: 10, y: 4)
+                }
+                .padding(.trailing, 20)
+                .padding(.bottom, 16)
+            }
+            .onChange(of: quickVoice.transcript) { _, newText in
+                if quickVoice.isRecording && !newText.isEmpty {
+                    quickInput = newText
+                }
             }
         }
     }
@@ -749,6 +790,7 @@ struct SettingsView: View {
     @AppStorage("requireFaceID") private var requireFaceID: Bool = false
     @AppStorage("dailyReminderEnabled") private var dailyReminderEnabled: Bool = false
     @AppStorage("dailyReminderHour") private var dailyReminderHour: Int = 21
+    @AppStorage("useCloudAI") private var useCloudAI: Bool = false
     @AppStorage("aiServerURL") private var aiServerURL: String = "https://nova-satisfied-assumptions-genetics.trycloudflare.com"
 
     let selectedMonth: Date
@@ -756,15 +798,38 @@ struct SettingsView: View {
     @State private var exportTag: String = "全部"
     @State private var showRestorePicker = false
     @State private var restoreMessage: String = ""
+    @State private var showOnboarding = false
+    @State private var showPaywall = false
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Hermes AI 伺服器設定") {
-                    TextField("https://...", text: $aiServerURL)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                Section("語音記帳本 Pro") {
+                    Button {
+                        showPaywall = true
+                    } label: {
+                        Label("升級終身買斷版（無月費）", systemImage: "crown.fill")
+                            .foregroundStyle(Color.orange)
+                    }
+                    Button {
+                        showOnboarding = true
+                    } label: {
+                        Label("查看新手語音教學", systemImage: "book.fill")
+                    }
+                }
+
+                Section("AI 助手模式") {
+                    Toggle("連通私人伺服器 AI（Hermes）", isOn: $useCloudAI)
+                    if useCloudAI {
+                        TextField("https://...", text: $aiServerURL)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    } else {
+                        Text("目前使用 100% 離線本地智能問答（0.01 秒秒回、免伺服器）")
+                            .font(.caption)
+                            .foregroundStyle(Color.secondary)
+                    }
                 }
 
                 Section("外觀與隱私") {
@@ -868,6 +933,12 @@ struct SettingsView: View {
             .navigationTitle("設定")
             .sheet(isPresented: $showAddBill) {
                 AddRecurringBillSheet()
+            }
+            .sheet(isPresented: $showOnboarding) {
+                OnboardingView()
+            }
+            .sheet(isPresented: $showPaywall) {
+                PaywallView()
             }
             .fileImporter(isPresented: $showRestorePicker, allowedContentTypes: [.json]) { result in
                 if case .success(let url) = result {

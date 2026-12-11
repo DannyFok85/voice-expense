@@ -99,6 +99,7 @@ struct AIAssistantView: View {
     @Query(sort: \ExpenseItem.createdAt, order: .reverse) private var allExpenses: [ExpenseItem]
     @AppStorage("monthlyBudget") private var monthlyBudget: Double = 5000
     @AppStorage("currency") private var currency: String = "HK$"
+    @AppStorage("useCloudAI") private var useCloudAI: Bool = false
     @AppStorage("aiServerURL") private var aiServerURL: String = "https://nova-satisfied-assumptions-genetics.trycloudflare.com"
 
     @StateObject private var voice = VoiceInputManager()
@@ -261,11 +262,25 @@ struct AIAssistantView: View {
         isInputFocused = false
         inputText = ""
         messages.append(ChatMessage(isUser: true, text: question))
+
+        // 100% Offline instant Q&A mode (default for App Store edition)
+        if !useCloudAI {
+            let reply = OfflineFinanceQA.answer(
+                question: question,
+                allExpenses: allExpenses,
+                monthlyBudget: monthlyBudget,
+                currency: currency
+            )
+            messages.append(ChatMessage(isUser: false, text: reply))
+            return
+        }
+
         isLoading = true
 
         let base = aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard let url = URL(string: "\(base)/api/ai/chat") else {
-            messages.append(ChatMessage(isUser: false, text: "伺服器網址格式錯誤，請到「設定」檢查 Hermes AI 伺服器網址。"))
+            let fallback = OfflineFinanceQA.answer(question: question, allExpenses: allExpenses, monthlyBudget: monthlyBudget, currency: currency)
+            messages.append(ChatMessage(isUser: false, text: fallback))
             isLoading = false
             return
         }
@@ -274,7 +289,7 @@ struct AIAssistantView: View {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 95
+        request.timeoutInterval = 30
 
         let body: [String: String] = ["question": question, "summary": summary]
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
@@ -282,24 +297,21 @@ struct AIAssistantView: View {
         Task {
             do {
                 let (data, _) = try await URLSession.shared.data(for: request)
-                if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                    let reply = (json["reply"] as? String) ?? (json["error"] as? String) ?? "收到空回覆"
+                if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let reply = (json["reply"] as? String) ?? (json["error"] as? String) {
                     await MainActor.run {
                         inputText = ""
                         messages.append(ChatMessage(isUser: false, text: reply))
                         isLoading = false
                     }
-                } else {
-                    await MainActor.run {
-                        messages.append(ChatMessage(isUser: false, text: "無法解析伺服器回傳內容。"))
-                        isLoading = false
-                    }
+                    return
                 }
-            } catch {
-                await MainActor.run {
-                    messages.append(ChatMessage(isUser: false, text: "連線失敗：\(error.localizedDescription)\n請確認電腦上的記帳伺服器與通道已啟動，並在「設定」檢查網址。"))
-                    isLoading = false
-                }
+            } catch {}
+            // Graceful offline fallback if server is unreachable
+            let fallback = OfflineFinanceQA.answer(question: question, allExpenses: allExpenses, monthlyBudget: monthlyBudget, currency: currency)
+            await MainActor.run {
+                messages.append(ChatMessage(isUser: false, text: fallback))
+                isLoading = false
             }
         }
     }
