@@ -62,129 +62,146 @@ struct ExpensesHomeView: View {
     var body: some View {
         NavigationStack {
             List {
-                // Summary Card
-                Section {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack(alignment: .top) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("本月總消費")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                Text(formatMoney(monthTotal))
-                                    .font(.system(size: 32, weight: .bold, design: .rounded))
-                            }
-                            Spacer()
-                            VStack(alignment: .trailing, spacing: 2) {
-                                Text("今日")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                Text(formatMoney(todayTotal))
-                                    .font(.subheadline.bold())
-                                    .foregroundStyle(.cyan)
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(.cyan.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
-                        }
-
-                        let progress = monthlyBudget > 0 ? min(1.0, monthTotal / monthlyBudget) : 0
-                        let remain = monthlyBudget - monthTotal
-                        VStack(spacing: 6) {
-                            HStack {
-                                Text("預算進度 \(Int(progress * 100))%（\(monthExpenses.count) 筆）")
-                                Spacer()
-                                Text(remain >= 0 ? "剩餘 \(formatMoney(remain))" : "超支 \(formatMoney(abs(remain)))")
-                                    .foregroundStyle(remain >= 0 ? .secondary : .red)
-                            }
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-
-                            ProgressView(value: progress)
-                                .tint(remain >= 0 ? .blue : .red)
-                        }
-                    }
-                    .padding(.vertical, 6)
-                }
-
-                // Quick Voice-Text Test Input
-                Section {
-                    HStack {
-                        TextField("試下輸入：買左一杯奶茶30紋", text: $quickInput)
-                            .submitLabel(.done)
-                            .onSubmit(addQuickExpense)
-                        Button("記錄", action: addQuickExpense)
-                            .buttonStyle(.borderedProminent)
-                            .disabled(quickInput.trimmingCharacters(in: .whitespaces).isEmpty)
-                    }
-                }
-
-                // Category Filter
-                Section {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            filterChip("全部")
-                            ForEach(ExpenseCategory.allCases) { cat in
-                                filterChip(cat.rawValue, icon: cat.icon)
-                            }
-                        }
-                    }
-                    .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
-                }
-
-                // Expense List
-                Section("本月明細") {
-                    if filteredExpenses.isEmpty {
-                        ContentUnavailableView(
-                            "未有消費紀錄",
-                            systemImage: "mic.fill",
-                            description: Text("鎖屏對 Siri 講「用 語音記帳本 記帳」，或在上方輸入測試。")
-                        )
-                    } else {
-                        ForEach(filteredExpenses) { item in
-                            Button {
-                                editingItem = item
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Text(ExpenseCategory.icon(for: item.category))
-                                        .font(.title2)
-                                        .frame(width: 40, height: 40)
-                                        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(item.title)
-                                            .font(.body.weight(.semibold))
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(1)
-                                        HStack(spacing: 6) {
-                                            Text("\(item.category) · \(item.createdAt.formatted(date: .abbreviated, time: .shortened))")
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                            if item.source == "siri" {
-                                                Text("Siri")
-                                                    .font(.caption2.bold())
-                                                    .padding(.horizontal, 6)
-                                                    .padding(.vertical, 1)
-                                                    .background(.cyan.opacity(0.2), in: Capsule())
-                                                    .foregroundStyle(.cyan)
-                                            }
-                                        }
-                                    }
-
-                                    Spacer()
-
-                                    Text("-\(formatMoney(item.amount))")
-                                        .font(.body.bold())
-                                        .foregroundStyle(.primary)
-                                }
-                            }
-                        }
-                        .onDelete(perform: deleteItems)
-                    }
-                }
+                summarySection
+                quickInputSection
+                categoryFilterSection
+                expenseListSection
             }
             .navigationTitle("語音記帳本")
             .sheet(item: $editingItem) { item in
                 EditExpenseSheet(item: item)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var summarySection: some View {
+        let progress = monthlyBudget > 0 ? min(1.0, monthTotal / monthlyBudget) : 0
+        let remain = monthlyBudget - monthTotal
+        Section {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("本月總消費")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text(formatMoney(monthTotal))
+                            .font(.system(size: 32, weight: .bold, design: .rounded))
+                    }
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text("今日")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Text(formatMoney(todayTotal))
+                            .font(.subheadline.bold())
+                            .foregroundStyle(.cyan)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(.cyan.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
+                }
+
+                VStack(spacing: 6) {
+                    HStack {
+                        Text("預算進度 \(Int(progress * 100))%（\(monthExpenses.count) 筆）")
+                        Spacer()
+                        Text(remain >= 0 ? "剩餘 \(formatMoney(remain))" : "超支 \(formatMoney(abs(remain)))")
+                            .foregroundStyle(remain >= 0 ? .secondary : .red)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                    ProgressView(value: progress)
+                        .tint(remain >= 0 ? .blue : .red)
+                }
+            }
+            .padding(.vertical, 6)
+        }
+    }
+
+    @ViewBuilder
+    private var quickInputSection: some View {
+        Section {
+            HStack {
+                TextField("試下輸入：買左一杯奶茶30紋", text: $quickInput)
+                    .submitLabel(.done)
+                    .onSubmit(addQuickExpense)
+                Button("記錄", action: addQuickExpense)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(quickInput.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var categoryFilterSection: some View {
+        Section {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    filterChip("全部")
+                    ForEach(ExpenseCategory.allCases) { cat in
+                        filterChip(cat.rawValue, icon: cat.icon)
+                    }
+                }
+            }
+            .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
+        }
+    }
+
+    @ViewBuilder
+    private var expenseListSection: some View {
+        Section("本月明細") {
+            if filteredExpenses.isEmpty {
+                ContentUnavailableView(
+                    "未有消費紀錄",
+                    systemImage: "mic.fill",
+                    description: Text("鎖屏對 Siri 講「用 語音記帳本 記帳」，或在上方輸入測試。")
+                )
+            } else {
+                ForEach(filteredExpenses) { item in
+                    expenseRow(item)
+                }
+                .onDelete(perform: deleteItems)
+            }
+        }
+    }
+
+    private func expenseRow(_ item: ExpenseItem) -> some View {
+        Button {
+            editingItem = item
+        } label: {
+            HStack(spacing: 12) {
+                Text(ExpenseCategory.icon(for: item.category))
+                    .font(.title2)
+                    .frame(width: 40, height: 40)
+                    .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.title)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text("\(item.category) · \(item.createdAt.formatted(date: .abbreviated, time: .shortened))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        if item.source == "siri" {
+                            Text("Siri")
+                                .font(.caption2.bold())
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1)
+                                .background(.cyan.opacity(0.2), in: Capsule())
+                                .foregroundStyle(.cyan)
+                        }
+                    }
+                }
+
+                Spacer()
+
+                Text("-\(formatMoney(item.amount))")
+                    .font(.body.bold())
+                    .foregroundStyle(.primary)
             }
         }
     }
