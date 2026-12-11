@@ -116,13 +116,6 @@ struct QueryExpenseIntent: AppIntent {
         let currency = UserDefaults.standard.string(forKey: "currency") ?? "HK$"
         let budget = UserDefaults.standard.double(forKey: "monthlyBudget")
         let activeBudget = budget > 0 ? budget : 5000
-
-        // 100% Offline instant answer by default
-        let useCloudAI = UserDefaults.standard.bool(forKey: "useCloudAI")
-        if !useCloudAI {
-            let reply = OfflineFinanceQA.answer(question: question, allExpenses: all, monthlyBudget: activeBudget, currency: currency)
-            return .result(value: reply, dialog: IntentDialog("\(reply)"))
-        }
         let remain = activeBudget - monthTotal
 
         let todayStr = todayTotal.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(todayTotal)) : String(format: "%.2f", todayTotal)
