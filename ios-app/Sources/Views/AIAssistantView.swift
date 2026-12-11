@@ -176,30 +176,78 @@ struct AIAssistantView: View {
 
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 14) {
-                            ForEach(messages) { msg in
-                                messageBubble(msg)
-                                    .id(msg.id)
-                            }
+                        if messages.count <= 1 && !isLoading {
+                            VStack(spacing: 20) {
+                                Image(systemName: "sparkles")
+                                    .font(.system(size: 40))
+                                    .foregroundStyle(Color.white)
+                                    .frame(width: 76, height: 76)
+                                    .background(
+                                        LinearGradient(colors: [.indigo, .cyan], startPoint: .topLeading, endPoint: .bottomTrailing),
+                                        in: Circle()
+                                    )
+                                    .shadow(color: Color.indigo.opacity(0.35), radius: 14, y: 6)
+                                    .padding(.top, 36)
 
-                            if isLoading {
-                                HStack(spacing: 10) {
-                                    aiAvatar
-                                    HStack(spacing: 8) {
-                                        ProgressView()
-                                            .scaleEffect(0.85)
-                                        Text("正在分析你嘅帳單...")
-                                            .font(.caption)
-                                            .foregroundStyle(Color.secondary)
+                                VStack(spacing: 6) {
+                                    Text("你的私人財務顧問")
+                                        .font(.title3.bold())
+                                    Text("講廣東話或者點下面卡片，即刻幫你睇清開支")
+                                        .font(.caption)
+                                        .foregroundStyle(Color.secondary)
+                                }
+
+                                VStack(spacing: 10) {
+                                    ForEach(quickPrompts, id: \.self) { q in
+                                        Button {
+                                            sendQuestion(q)
+                                        } label: {
+                                            HStack {
+                                                Text(q)
+                                                    .font(.subheadline.weight(.medium))
+                                                    .foregroundStyle(Color.primary)
+                                                Spacer()
+                                                Image(systemName: "arrow.up.right")
+                                                    .font(.caption.bold())
+                                                    .foregroundStyle(Color.indigo)
+                                            }
+                                            .padding(.horizontal, 16)
+                                            .padding(.vertical, 14)
+                                            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+                                            .shadow(color: Color.black.opacity(0.04), radius: 6, y: 2)
+                                        }
+                                        .buttonStyle(.plain)
                                     }
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 10)
-                                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+                                }
+                                .padding(.horizontal, 20)
+                                .padding(.top, 8)
+                            }
+                        } else {
+                            LazyVStack(alignment: .leading, spacing: 14) {
+                                ForEach(messages) { msg in
+                                    messageBubble(msg)
+                                        .id(msg.id)
+                                }
+
+                                if isLoading {
+                                    HStack(spacing: 10) {
+                                        aiAvatar
+                                        HStack(spacing: 8) {
+                                            ProgressView()
+                                                .scaleEffect(0.85)
+                                            Text("正在分析你嘅帳單...")
+                                                .font(.caption)
+                                                .foregroundStyle(Color.secondary)
+                                        }
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 10)
+                                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+                                    }
                                 }
                             }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
                     }
                     .background(Color(.systemGroupedBackground))
                     .onTapGesture { isInputFocused = false }

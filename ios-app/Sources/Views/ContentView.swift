@@ -155,6 +155,7 @@ struct ExpensesHomeView: View {
     @State private var searchText: String = ""
     @State private var editingItem: ExpenseItem?
     @State private var showReceiptScanner: Bool = false
+    @State private var showQuickAddSheet: Bool = false
     @StateObject private var quickVoice = VoiceInputManager()
 
     private var monthItems: [ExpenseItem] {
@@ -215,36 +216,43 @@ struct ExpensesHomeView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                summarySection
-                quickInputSection
-                tagAndCategorySection
-                expenseListSection
+            ScrollView {
+                VStack(spacing: 18) {
+                    heroBudgetCard
+                    compactFilterStrip
+                    expenseFeedCard
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 104)
             }
+            .background(Color(.systemGroupedBackground))
             .navigationTitle("語音記帳本")
-            .searchable(text: $searchText, prompt: "搜尋項目、支付方式或備註")
+            .searchable(text: $searchText, prompt: "搜尋消費項目或備註")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    HStack(spacing: 12) {
-                        Button {
-                            showReceiptScanner = true
-                        } label: {
+                    HStack(spacing: 14) {
+                        Button { showReceiptScanner = true } label: {
                             Image(systemName: "camera.viewfinder")
                         }
-                        Button {
-                            hideAmounts.toggle()
-                        } label: {
+                        Button { hideAmounts.toggle() } label: {
                             Image(systemName: hideAmounts ? "eye.slash.fill" : "eye")
                         }
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: 4) {
-                        Button { shiftMonth(-1) } label: { Image(systemName: "chevron.left") }
-                        Text(monthTitle)
-                            .font(.caption.bold())
-                            .foregroundStyle(Color.secondary)
-                        Button { shiftMonth(1) } label: { Image(systemName: "chevron.right") }
+                    HStack(spacing: 10) {
+                        HStack(spacing: 2) {
+                            Button { shiftMonth(-1) } label: { Image(systemName: "chevron.left") }
+                            Text(monthTitle)
+                                .font(.caption.bold())
+                                .foregroundStyle(Color.secondary)
+                            Button { shiftMonth(1) } label: { Image(systemName: "chevron.right") }
+                        }
+                        Button { showQuickAddSheet = true } label: {
+                            Image(systemName: "plus.circle.fill")
+                                .font(.title3)
+                        }
                     }
                 }
             }
@@ -253,6 +261,10 @@ struct ExpensesHomeView: View {
             }
             .sheet(isPresented: $showReceiptScanner) {
                 ReceiptScannerSheet()
+            }
+            .sheet(isPresented: $showQuickAddSheet) {
+                quickAddSheetView
+                    .presentationDetents([.medium])
             }
             .overlay(alignment: .bottomTrailing) {
                 Button {
@@ -271,15 +283,218 @@ struct ExpensesHomeView: View {
                             (quickVoice.isRecording ? Color.red : Color.blue).gradient,
                             in: Circle()
                         )
-                        .shadow(color: (quickVoice.isRecording ? Color.red : Color.blue).opacity(0.45), radius: 10, y: 4)
+                        .shadow(color: (quickVoice.isRecording ? Color.red : Color.blue).opacity(0.42), radius: 12, y: 5)
                 }
                 .padding(.trailing, 20)
-                .padding(.bottom, 16)
+                .padding(.bottom, 18)
             }
             .onChange(of: quickVoice.transcript) { _, newText in
                 if quickVoice.isRecording && !newText.isEmpty {
                     quickInput = newText
                 }
+            }
+        }
+    }
+
+    private var quickAddSheetView: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 10) {
+                    TextField("例如：兩斤豬肉每斤40蚊、食飯450蚊AA三人", text: $quickInput)
+                        .textFieldStyle(.roundedBorder)
+                        .submitLabel(.done)
+                        .onSubmit {
+                            addQuickExpense()
+                            showQuickAddSheet = false
+                        }
+                    Button("記錄") {
+                        addQuickExpense()
+                        showQuickAddSheet = false
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(quickInput.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+
+                Text("常用一鍵快記")
+                    .font(.caption.bold())
+                    .foregroundStyle(Color.secondary)
+
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                    quickPresetTile("☕ 咖啡", amount: 38, category: "餐飲")
+                    quickPresetTile("🧋 奶茶", amount: 30, category: "餐飲")
+                    quickPresetTile("🍜 午餐", amount: 55, category: "餐飲")
+                    quickPresetTile("🚇 港鐵", amount: 15, category: "交通")
+                }
+
+                Spacer()
+            }
+            .padding(20)
+            .navigationTitle("快速記帳")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("關閉") { showQuickAddSheet = false }
+                }
+            }
+        }
+    }
+
+    private func quickPresetTile(_ label: String, amount: Double, category: String) -> some View {
+        Button {
+            let impact = UIImpactFeedbackGenerator(style: .light)
+            impact.impactOccurred()
+            let cleanTitle = label.split(separator: " ").last.map(String.init) ?? label
+            context.insert(ExpenseItem(amount: amount, title: cleanTitle, category: category, source: "quick"))
+            showQuickAddSheet = false
+        } label: {
+            HStack {
+                Text(label).font(.subheadline.weight(.medium))
+                Spacer()
+                Text("\(currency)\(Int(amount))").font(.subheadline.bold()).foregroundStyle(Color.blue)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 14)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var heroBudgetCard: some View {
+        let progress = monthlyBudget > 0 ? min(1.0, monthExpenseTotal / monthlyBudget) : 0
+        let remain = monthlyBudget - monthExpenseTotal
+        let todayLeft = (dailySafeAllowance - todayTotal).rounded()
+        let isOver = progress >= 0.85 || remain < 0
+        let isWarn = !isOver && progress >= 0.60
+
+        let bgColors: [Color] = isOver
+            ? [Color(red: 0.32, green: 0.10, blue: 0.15), Color(red: 0.18, green: 0.06, blue: 0.09)]
+            : (isWarn
+                ? [Color(red: 0.30, green: 0.19, blue: 0.07), Color(red: 0.18, green: 0.11, blue: 0.05)]
+                : [Color(red: 0.08, green: 0.16, blue: 0.27), Color(red: 0.05, green: 0.10, blue: 0.18)])
+        let ringColors: [Color] = isOver ? [.red, .pink] : (isWarn ? [.orange, .yellow] : [.mint, .cyan])
+
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 18) {
+                ZStack {
+                    Circle()
+                        .stroke(Color.white.opacity(0.14), lineWidth: 10)
+                    Circle()
+                        .trim(from: 0, to: CGFloat(max(0.03, 1.0 - progress)))
+                        .stroke(
+                            AngularGradient(colors: ringColors, center: .center),
+                            style: StrokeStyle(lineWidth: 10, lineCap: .round)
+                        )
+                        .rotationEffect(.degrees(-90))
+                        .animation(.easeOut(duration: 0.5), value: progress)
+
+                    VStack(spacing: 1) {
+                        Text("\(Int(max(0, (1.0 - progress) * 100)))%")
+                            .font(.system(size: 17, weight: .bold, design: .rounded))
+                            .foregroundStyle(Color.white)
+                        Text("剩餘")
+                            .font(.system(size: 9))
+                            .foregroundStyle(Color.white.opacity(0.7))
+                    }
+                }
+                .frame(width: 76, height: 76)
+
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        Text(todayTotal == 0 ? "今日零消費" : "今日安全額度")
+                            .font(.caption.bold())
+                            .foregroundStyle(todayTotal == 0 ? Color.mint : Color.white.opacity(0.78))
+                        if streakDays > 0 {
+                            Text("🔥 \(streakDays)天")
+                                .font(.caption2.bold())
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.orange.opacity(0.28), in: Capsule())
+                                .foregroundStyle(Color.orange)
+                        }
+                    }
+
+                    Text(todayLeft >= 0 ? formatMoney(todayLeft) : "超支 \(formatMoney(abs(todayLeft)))")
+                        .font(.system(size: 34, weight: .heavy, design: .rounded))
+                        .foregroundStyle(todayLeft >= 0 ? Color.white : Color.red)
+
+                    Text("\(monthTitle)已花 \(formatMoney(monthExpenseTotal)) · 預算 \(formatMoney(monthlyBudget))")
+                        .font(.caption2)
+                        .foregroundStyle(Color.white.opacity(0.7))
+                }
+                Spacer(minLength: 0)
+            }
+
+            Text(mindfulMessage)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(Color.white.opacity(0.92))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+        }
+        .padding(20)
+        .background(
+            LinearGradient(colors: bgColors, startPoint: .topLeading, endPoint: .bottomTrailing),
+            in: RoundedRectangle(cornerRadius: 24)
+        )
+        .shadow(color: Color.black.opacity(0.16), radius: 14, y: 6)
+    }
+
+    private var compactFilterStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                filterChip("全部")
+                ForEach(ExpenseCategory.allCases) { cat in
+                    filterChip(cat.rawValue, icon: cat.icon)
+                }
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    private var expenseFeedCard: some View {
+        let filteredSum = filteredExpenses.filter { !$0.isIncome }.reduce(0) { $0 + $1.amount }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(searchText.isEmpty && selectedCategory == "全部" ? "\(monthTitle)明細" : "篩選結果（\(filteredExpenses.count) 筆）")
+                    .font(.subheadline.bold())
+                    .foregroundStyle(Color.secondary)
+                Spacer()
+                if !filteredExpenses.isEmpty {
+                    Text("共 \(formatMoney(filteredSum))")
+                        .font(.caption.bold())
+                        .foregroundStyle(Color.secondary)
+                }
+            }
+            .padding(.horizontal, 4)
+
+            if filteredExpenses.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "leaf.fill")
+                        .font(.largeTitle)
+                        .foregroundStyle(Color.mint)
+                    Text("暫無消費紀錄")
+                        .font(.subheadline.bold())
+                    Text("長按動作按鈕或點右下角麥克風，3 秒語音記帳")
+                        .font(.caption)
+                        .foregroundStyle(Color.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 36)
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(filteredExpenses.enumerated()), id: \.element.id) { index, item in
+                        expenseRow(item)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 12)
+                        if index < filteredExpenses.count - 1 {
+                            Divider().padding(.leading, 66)
+                        }
+                    }
+                }
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+                .shadow(color: Color.black.opacity(0.04), radius: 8, y: 3)
             }
         }
     }
@@ -809,7 +1024,7 @@ struct StatsView: View {
         Section("消費覺察") {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Label("🌿 零消費日：\(noSpendCount) 天", systemImage: "leaf.fill")
+                    Label("零消費日：\(noSpendCount) 天", systemImage: "leaf.fill")
                         .font(.subheadline.bold())
                         .foregroundStyle(Color.green)
                     Spacer()
@@ -881,9 +1096,9 @@ struct StatsView: View {
                     }
                 }
                 Spacer()
-                Image(systemName: diff > 0 ? "arrow.up.right.circle.fill" : "arrow.down.right.circle.fill")
+                Image(systemName: previousMonthTotal == 0 ? "minus.circle.fill" : (diff > 0 ? "arrow.up.right.circle.fill" : "arrow.down.right.circle.fill"))
                     .font(.title2)
-                    .foregroundStyle(diff > 0 ? Color.red : Color.green)
+                    .foregroundStyle(previousMonthTotal == 0 ? Color.secondary : (diff > 0 ? Color.red : Color.green))
             }
         }
     }
@@ -981,8 +1196,8 @@ struct SettingsView: View {
                         }
                     }
                     Picker("語音確認長度", selection: $voiceReplyStyle) {
-                        Text("詳細播報（項目＋金額＋分類）").tag("detailed")
-                        Text("極簡確認（例如：記咗 HK$30）").tag("brief")
+                        Text("詳細").tag("detailed")
+                        Text("極簡").tag("brief")
                     }
                 }
 
@@ -1017,7 +1232,7 @@ struct SettingsView: View {
                             .multilineTextAlignment(.trailing)
                     }
                     HStack {
-                        Text("我的時薪（換算工時用）")
+                        Text("時薪換算")
                         Spacer()
                         TextField("100", value: $hourlyWage, format: .number)
                             .keyboardType(.numberPad)
