@@ -6,68 +6,215 @@ struct OnboardingView: View {
     @State private var page = 0
 
     var body: some View {
-        VStack(spacing: 0) {
-            TabView(selection: $page) {
-                onboardingPage(
-                    icon: "mic.circle.fill",
-                    color: .blue,
-                    title: "一句廣東話，3 秒記帳",
-                    subtitle: "100% 離線運行、資料只存你部手機、零月費訂閱。\n支援自動拆單、AA 除數、外幣換算同離線掃收據。"
-                )
-                .tag(0)
-
-                onboardingPage(
-                    icon: "waveform.circle.fill",
-                    color: .cyan,
-                    title: "零設定，一按即講",
-                    subtitle: "點主頁右下角藍色麥克風，直接講：\n「豬肉48蚊菜心15蚊」或「食飯450蚊AA三人」\n講完自動分類入帳！"
-                )
-                .tag(1)
-
-                onboardingPage(
-                    icon: "sparkles",
-                    color: .purple,
-                    title: "進階：免開屏喊「記錄」",
-                    subtitle: "想連手機都唔使掂？去 iPhone：\n設定 → 輔助使用 → 語音捷徑 → Siri 要求\n輸入「用 語音記帳本 記帳」，錄 3 次「記錄」即成！"
-                )
-                .tag(2)
-            }
-            .tabViewStyle(.page(indexDisplayMode: .always))
-
-            Button {
-                if page < 2 {
-                    withAnimation { page += 1 }
-                } else {
-                    hasSeenOnboarding = true
-                    dismiss()
+        NavigationStack {
+            VStack(spacing: 0) {
+                TabView(selection: $page) {
+                    welcomePage.tag(0)
+                    step1ShortcutPage.tag(1)
+                    step2VocalShortcutPage.tag(2)
+                    step3RecordPhrasePage.tag(3)
                 }
-            } label: {
-                Text(page < 2 ? "下一步" : "開始使用語音記帳本")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
+                .tabViewStyle(.page(indexDisplayMode: .always))
+
+                Button {
+                    if page < 3 {
+                        withAnimation { page += 1 }
+                    } else {
+                        hasSeenOnboarding = true
+                        dismiss()
+                    }
+                } label: {
+                    Text(page < 3 ? "下一步 (\(page + 1)/4)" : "我學會了，開始使用！")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                }
+                .buttonStyle(.borderedProminent)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 28)
             }
-            .buttonStyle(.borderedProminent)
-            .padding(.horizontal, 24)
-            .padding(.bottom, 32)
+            .navigationTitle("免開屏語音教學")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("略過") {
+                        hasSeenOnboarding = true
+                        dismiss()
+                    }
+                }
+            }
         }
     }
 
-    private func onboardingPage(icon: String, color: Color, title: String, subtitle: String) -> some View {
-        VStack(spacing: 20) {
+    private var welcomePage: some View {
+        VStack(spacing: 18) {
             Spacer()
-            Image(systemName: icon)
-                .font(.system(size: 84))
-                .foregroundStyle(color.gradient)
-            Text(title)
+            Image(systemName: "mic.circle.fill")
+                .font(.system(size: 76))
+                .foregroundStyle(Color.blue.gradient)
+            Text("一句廣東話，3 秒記帳")
                 .font(.title2.bold())
-                .multilineTextAlignment(.center)
-            Text(subtitle)
-                .font(.body)
+            Text("100% 離線私密、免月費。\n你可以點主頁右下角 🎤 直接講話，\n或花 30 秒設定「免開屏喊『記錄』」！")
+                .font(.subheadline)
                 .foregroundStyle(Color.secondary)
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, 28)
+                .padding(.horizontal, 24)
             Spacer()
+        }
+    }
+
+    private var step1ShortcutPage: some View {
+        VStack(spacing: 16) {
+            stepBadge("步驟 1 / 3", title: "在「捷徑」App 放 2 個動作")
+            Text("打開 iPhone「捷徑」→ 右上角「+」→ 依序加入以下兩個動作（順序不可反）：")
+                .font(.caption)
+                .foregroundStyle(Color.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 20)
+
+            // Visual Mockup Card
+            VStack(spacing: 10) {
+                HStack {
+                    Image(systemName: "mic.fill")
+                        .foregroundStyle(Color.white)
+                        .padding(6)
+                        .background(Color.cyan, in: RoundedRectangle(cornerRadius: 8))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("① 聽寫文字")
+                            .font(.subheadline.bold())
+                        Text("停止聆聽：短時間暫停之後")
+                            .font(.caption2)
+                            .foregroundStyle(Color.blue)
+                    }
+                    Spacer()
+                }
+                .padding(12)
+                .background(Color.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
+
+                Image(systemName: "arrow.down")
+                    .font(.caption.bold())
+                    .foregroundStyle(Color.blue)
+
+                HStack {
+                    Image(systemName: "list.bullet.rectangle.fill")
+                        .foregroundStyle(Color.white)
+                        .padding(6)
+                        .background(Color.blue, in: RoundedRectangle(cornerRadius: 8))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("② 記錄消費（語音記帳本）")
+                            .font(.subheadline.bold())
+                        Text("消費內容：選擇「聽寫的文字」")
+                            .font(.caption2)
+                            .foregroundStyle(Color.blue)
+                    }
+                    Spacer()
+                }
+                .padding(12)
+                .background(Color.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
+            }
+            .padding()
+            .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 18))
+            .padding(.horizontal, 20)
+
+            Spacer()
+        }
+        .padding(.top, 18)
+    }
+
+    private var step2VocalShortcutPage: some View {
+        VStack(spacing: 16) {
+            stepBadge("步驟 2 / 3", title: "打開 iPhone「語音捷徑」")
+            Text("不需要喊 Hey Siri！打開 iPhone 系統設定，照下面路徑點進去：")
+                .font(.caption)
+                .foregroundStyle(Color.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 20)
+
+            // Visual Settings Path Mockup
+            VStack(spacing: 0) {
+                settingsRow(icon: "gearshape.fill", color: .gray, title: "設定 (Settings)")
+                Divider().padding(.leading, 48)
+                settingsRow(icon: "accessibility", color: .blue, title: "輔助使用 (Accessibility)")
+                Divider().padding(.leading, 48)
+                settingsRow(icon: "waveform", color: .primary, title: "語音捷徑 → 開啟", highlight: true)
+            }
+            .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+            .padding(.horizontal, 24)
+
+            Spacer()
+        }
+        .padding(.top, 18)
+    }
+
+    private var step3RecordPhrasePage: some View {
+        VStack(spacing: 16) {
+            stepBadge("步驟 3 / 3", title: "綁定捷徑並錄 3 次「記錄」")
+            Text("⚠️ 切記要選「捷徑」裡的「記錄消費」，不要選最上面的 Siri 要求！")
+                .font(.caption.bold())
+                .foregroundStyle(Color.orange)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 20)
+
+            VStack(alignment: .leading, spacing: 12) {
+                bulletStep("1", "在「選擇動作」搜尋並點選「記錄消費」（粉紅／捷徑區）")
+                bulletStep("2", "輸入自訂短語：「記錄」")
+                bulletStep("3", "對著 iPhone 講 3 次「記錄」完成錄音")
+            }
+            .padding(16)
+            .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+            .padding(.horizontal, 20)
+
+            Text("完成後直接對手機喊「記錄」→「買一杯奶茶30蚊」，全程 0 點擊自動入帳！")
+                .font(.caption)
+                .foregroundStyle(Color.green)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
+
+            Spacer()
+        }
+        .padding(.top, 18)
+    }
+
+    private func stepBadge(_ tag: String, title: String) -> some View {
+        VStack(spacing: 6) {
+            Text(tag)
+                .font(.caption.bold())
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Color.blue.opacity(0.18), in: Capsule())
+                .foregroundStyle(Color.blue)
+            Text(title)
+                .font(.title3.bold())
+        }
+    }
+
+    private func settingsRow(icon: String, color: Color, title: String, highlight: Bool = false) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .foregroundStyle(Color.white)
+                .frame(width: 28, height: 28)
+                .background(color, in: RoundedRectangle(cornerRadius: 7))
+            Text(title)
+                .font(.subheadline.weight(highlight ? .bold : .regular))
+                .foregroundStyle(highlight ? Color.blue : Color.primary)
+            Spacer()
+            Image(systemName: "chevron.right")
+                .font(.caption)
+                .foregroundStyle(Color.secondary)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+    }
+
+    private func bulletStep(_ num: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text(num)
+                .font(.caption.bold())
+                .foregroundStyle(Color.white)
+                .frame(width: 22, height: 22)
+                .background(Color.blue, in: Circle())
+            Text(text)
+                .font(.subheadline)
         }
     }
 }
