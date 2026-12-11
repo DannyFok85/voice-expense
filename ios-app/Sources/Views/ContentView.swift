@@ -262,22 +262,15 @@ struct ExpensesHomeView: View {
                         addQuickExpense()
                     }
                 } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: quickVoice.isRecording ? "stop.fill" : "mic.fill")
-                            .font(.title3.bold())
-                        if quickVoice.isRecording {
-                            Text("講完按此儲存")
-                                .font(.caption.bold())
-                        }
-                    }
-                    .foregroundStyle(Color.white)
-                    .padding(.horizontal, quickVoice.isRecording ? 16 : 18)
-                    .padding(.vertical, 16)
-                    .background(
-                        (quickVoice.isRecording ? Color.red : Color.blue).gradient,
-                        in: Capsule()
-                    )
-                    .shadow(color: (quickVoice.isRecording ? Color.red : Color.blue).opacity(0.4), radius: 10, y: 4)
+                    Image(systemName: quickVoice.isRecording ? "waveform" : "mic.fill")
+                        .font(.title2.bold())
+                        .foregroundStyle(Color.white)
+                        .frame(width: 58, height: 58)
+                        .background(
+                            (quickVoice.isRecording ? Color.red : Color.blue).gradient,
+                            in: Circle()
+                        )
+                        .shadow(color: (quickVoice.isRecording ? Color.red : Color.blue).opacity(0.45), radius: 10, y: 4)
                 }
                 .padding(.trailing, 20)
                 .padding(.bottom, 16)

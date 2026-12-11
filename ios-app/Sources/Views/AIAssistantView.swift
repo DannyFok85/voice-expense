@@ -20,11 +20,14 @@ final class VoiceInputManager: ObservableObject {
     private var recognitionTask: SFSpeechRecognitionTask?
     private let speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-HK"))
     private var sessionToken = UUID()
+    private var silenceTimer: Timer?
+    private var activeOnFinal: ((String) -> Void)?
 
     func toggleRecording(onFinal: @escaping (String) -> Void) {
         if isRecording {
             stopRecording(onFinal: onFinal)
         } else {
+            activeOnFinal = onFinal
             startRecording()
         }
     }
@@ -68,10 +71,26 @@ final class VoiceInputManager: ObservableObject {
             Task { @MainActor in
                 guard self.sessionToken == token, self.isRecording else { return }
                 if let result {
-                    self.transcript = result.bestTranscription.formattedString
+                    let text = result.bestTranscription.formattedString
+                    self.transcript = text
+                    if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        self.resetSilenceTimer(token: token)
+                    }
                 }
                 if error != nil {
                     self.stopAudioOnly()
+                }
+            }
+        }
+    }
+
+    private func resetSilenceTimer(token: UUID) {
+        silenceTimer?.invalidate()
+        silenceTimer = Timer.scheduledTimer(withTimeInterval: 1.8, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.sessionToken == token, self.isRecording else { return }
+                if let callback = self.activeOnFinal {
+                    self.stopRecording(onFinal: callback)
                 }
             }
         }
@@ -90,6 +109,9 @@ final class VoiceInputManager: ObservableObject {
     }
 
     private func stopAudioOnly() {
+        silenceTimer?.invalidate()
+        silenceTimer = nil
+        activeOnFinal = nil
         sessionToken = UUID()
         isRecording = false
         transcript = ""
@@ -230,7 +252,7 @@ struct AIAssistantView: View {
                     }
                     .disabled(isLoading)
 
-                    TextField(voice.isRecording ? "正在聽你講（再按紅色掣發送）..." : "問任何消費或理財問題...", text: $inputText)
+                    TextField(voice.isRecording ? "聆聽中..." : "問任何消費或理財問題...", text: $inputText)
                         .font(.subheadline)
                         .focused($isInputFocused)
                         .submitLabel(.send)
