@@ -107,7 +107,7 @@ struct ExpensesHomeView: View {
                         Text("預算進度 \(Int(progress * 100))%（\(monthExpenses.count) 筆）")
                         Spacer()
                         Text(remain >= 0 ? "剩餘 \(formatMoney(remain))" : "超支 \(formatMoney(abs(remain)))")
-                            .foregroundStyle(remain >= 0 ? .secondary : .red)
+                            .foregroundStyle(remain >= 0 ? Color.secondary : Color.red)
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -216,7 +216,7 @@ struct ExpensesHomeView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .background(active ? Color.blue : Color.white.opacity(0.08), in: Capsule())
-                .foregroundStyle(active ? .white : .secondary)
+                .foregroundStyle(active ? Color.white : Color.secondary)
         }
         .buttonStyle(.plain)
     }
