@@ -27,22 +27,22 @@ final class VoiceInputManager: ObservableObject {
         if isRecording {
             stopRecording(onFinal: onFinal)
         } else {
-            activeOnFinal = onFinal
-            startRecording()
+            startRecording(onFinal: onFinal)
         }
     }
 
-    func startRecording() {
+    func startRecording(onFinal: @escaping (String) -> Void) {
         SFSpeechRecognizer.requestAuthorization { [weak self] status in
             guard status == .authorized else { return }
             DispatchQueue.main.async {
-                self?.beginSession()
+                self?.beginSession(onFinal: onFinal)
             }
         }
     }
 
-    private func beginSession() {
+    private func beginSession(onFinal: @escaping (String) -> Void) {
         stopAudioOnly()
+        self.activeOnFinal = onFinal
         let token = UUID()
         self.sessionToken = token
         self.transcript = ""
