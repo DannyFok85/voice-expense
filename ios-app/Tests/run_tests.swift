@@ -51,13 +51,23 @@ struct TestRunner {
         assertEqual(p6.tag, "報銷", "Reimburse tag")
         assertEqual(p6.paymentMethod, "八達通", "Octopus payment")
 
-        // 7. Question & Undo intent detection
+        // 7. Multiplication & "一共" guard
+        let p7 = parser.parse("買咗兩斤豬肉每斤40蚊")
+        assertEqual(p7.amount, 80.0, "2 * 40 = 80")
+        let p8 = parser.parse("買咗三杯奶茶一共90蚊")
+        assertEqual(p8.amount, 90.0, "Total word '一共' should not multiply")
+
+        // 8. Spoken self-correction
+        let p9 = parser.parse("食飯800蚊，唔係，係850蚊")
+        assertEqual(p9.amount, 850.0, "Self-correction 800 -> 850")
+
+        // 9. Question & Undo intent detection
         assertTrue(OfflineFinanceQA.isQuestion("查詢最貴係邊筆"), "Detect '查詢最貴係邊筆' as question")
         assertTrue(OfflineFinanceQA.isQuestion("今日最貴係邊筆"), "Detect '今日最貴係邊筆' as question")
         assertTrue(OfflineFinanceQA.isQuestion("我今個月飲奶茶洗咗幾多錢"), "Detect milk tea query")
         assertTrue(!OfflineFinanceQA.isQuestion("買一杯奶茶30蚊"), "Do not misclassify expense as question")
         assertTrue(OfflineFinanceQA.isUndoCommand("取消上一筆"), "Detect undo command")
 
-        print("ALL_AUTOMATED_TESTS_PASSED (12/12)")
+        print("ALL_AUTOMATED_TESTS_PASSED (15/15)")
     }
 }

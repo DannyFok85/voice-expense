@@ -145,6 +145,7 @@ struct ExpensesHomeView: View {
     @Query(sort: \ExpenseItem.createdAt, order: .reverse) private var allExpenses: [ExpenseItem]
     @AppStorage("monthlyBudget") private var monthlyBudget: Double = 5000
     @AppStorage("currency") private var currency: String = "HK$"
+    @AppStorage("hideAmounts") private var hideAmounts: Bool = false
 
     @Binding var selectedMonth: Date
     @State private var quickInput: String = ""
@@ -223,10 +224,17 @@ struct ExpensesHomeView: View {
             .searchable(text: $searchText, prompt: "搜尋項目、支付方式或備註")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        showReceiptScanner = true
-                    } label: {
-                        Label("掃收據", systemImage: "camera.viewfinder")
+                    HStack(spacing: 12) {
+                        Button {
+                            showReceiptScanner = true
+                        } label: {
+                            Image(systemName: "camera.viewfinder")
+                        }
+                        Button {
+                            hideAmounts.toggle()
+                        } label: {
+                            Image(systemName: hideAmounts ? "eye.slash.fill" : "eye")
+                        }
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -354,15 +362,42 @@ struct ExpensesHomeView: View {
     @ViewBuilder
     private var quickInputSection: some View {
         Section {
-            HStack {
-                TextField("輸入消費或收入（例如：出糧25000蚊）", text: $quickInput)
-                    .submitLabel(.done)
-                    .onSubmit(addQuickExpense)
-                Button("記錄", action: addQuickExpense)
-                    .buttonStyle(.borderedProminent)
-                    .disabled(quickInput.trimmingCharacters(in: .whitespaces).isEmpty)
+            VStack(spacing: 10) {
+                HStack {
+                    TextField("輸入消費或收入（例如：兩斤豬肉每斤40蚊）", text: $quickInput)
+                        .submitLabel(.done)
+                        .onSubmit(addQuickExpense)
+                    Button("記錄", action: addQuickExpense)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(quickInput.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        quickPresetButton("☕ 咖啡", amount: 38, category: "餐飲")
+                        quickPresetButton("🧋 奶茶", amount: 30, category: "餐飲")
+                        quickPresetButton("🍜 午餐", amount: 55, category: "餐飲")
+                        quickPresetButton("🚇 港鐵", amount: 15, category: "交通")
+                    }
+                }
             }
         }
+    }
+
+    private func quickPresetButton(_ label: String, amount: Double, category: String) -> some View {
+        Button {
+            let impact = UIImpactFeedbackGenerator(style: .light)
+            impact.impactOccurred()
+            let cleanTitle = label.split(separator: " ").last.map(String.init) ?? label
+            context.insert(ExpenseItem(amount: amount, title: cleanTitle, category: category, source: "quick"))
+        } label: {
+            Text("\(label) \(currency)\(Int(amount))")
+                .font(.caption.weight(.medium))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.blue.opacity(0.12), in: Capsule())
+                .foregroundStyle(Color.blue)
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
@@ -513,6 +548,7 @@ struct ExpensesHomeView: View {
     }
 
     private func formatMoney(_ value: Double) -> String {
+        if hideAmounts { return "\(currency)****" }
         if value.truncatingRemainder(dividingBy: 1) == 0 {
             return "\(currency)\(Int(value))"
         }
@@ -786,10 +822,15 @@ struct SettingsView: View {
     @Query(sort: \RecurringExpense.dayOfMonth) private var recurringBills: [RecurringExpense]
     @AppStorage("monthlyBudget") private var monthlyBudget: Double = 5000
     @AppStorage("currency") private var currency: String = "HK$"
+    @AppStorage("hideAmounts") private var hideAmounts: Bool = false
     @AppStorage("appearanceMode") private var appearanceMode: String = "system"
     @AppStorage("requireFaceID") private var requireFaceID: Bool = false
     @AppStorage("dailyReminderEnabled") private var dailyReminderEnabled: Bool = false
     @AppStorage("dailyReminderHour") private var dailyReminderHour: Int = 21
+    @AppStorage("voiceReplyStyle") private var voiceReplyStyle: String = "detailed"
+    @AppStorage("directAPIKey") private var directAPIKey: String = ""
+    @AppStorage("directBaseURL") private var directBaseURL: String = "https://api.deepseek.com/chat/completions"
+    @AppStorage("directModel") private var directModel: String = "deepseek-flash"
     @AppStorage("useCloudAI") private var useCloudAI: Bool = false
     @AppStorage("aiServerURL") private var aiServerURL: String = "https://nova-satisfied-assumptions-genetics.trycloudflare.com"
 
@@ -818,17 +859,41 @@ struct SettingsView: View {
                     }
                 }
 
-                Section("AI 助手模式") {
-                    Toggle("連通私人伺服器 AI（Hermes）", isOn: $useCloudAI)
-                    if useCloudAI {
-                        TextField("https://...", text: $aiServerURL)
-                            .keyboardType(.URL)
+                Section("AI 助手設定（免電腦直連真 AI）") {
+                    SecureField("貼上 DeepSeek / OpenAI API Key", text: $directAPIKey)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    if !directAPIKey.isEmpty {
+                        TextField("API 網址", text: $directBaseURL)
+                            .font(.caption)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                    } else {
-                        Text("目前使用 100% 離線本地智能問答（0.01 秒秒回、免伺服器）")
+                        TextField("模型名稱（如 deepseek-flash）", text: $directModel)
                             .font(.caption)
-                            .foregroundStyle(Color.secondary)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        Label("已啟用手機直連真 AI（免開電腦、24小時秒回）", systemImage: "checkmark.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(Color.green)
+                    } else {
+                        Toggle("改用私人電腦伺服器（Hermes）", isOn: $useCloudAI)
+                        if useCloudAI {
+                            TextField("https://...", text: $aiServerURL)
+                                .keyboardType(.URL)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                        } else {
+                            Text("未填 API Key 時自動使用 100% 離線快捷查帳。")
+                                .font(.caption)
+                                .foregroundStyle(Color.secondary)
+                        }
+                    }
+                }
+
+                Section("語音回覆風格") {
+                    Picker("語音確認長度", selection: $voiceReplyStyle) {
+                        Text("詳細播報（項目＋金額＋分類）").tag("detailed")
+                        Text("極簡確認（例如：記咗 HK$30）").tag("brief")
                     }
                 }
 
@@ -913,6 +978,9 @@ struct SettingsView: View {
                             Label("匯出本月 CSV 報表", systemImage: "tablecells")
                         }
                     }
+                    ShareLink(item: generateTextSummary()) {
+                        Label("分享本月文字帳單摘要（WhatsApp 夫妻對帳）", systemImage: "message.fill")
+                    }
                     if let backupURL = BackupService.createBackupFile(expenses: allExpenses, recurring: recurringBills) {
                         ShareLink(item: backupURL) {
                             Label("一鍵備份全部資料 (JSON)", systemImage: "icloud.and.arrow.up")
@@ -967,6 +1035,24 @@ struct SettingsView: View {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
         try? csv.write(to: url, atomically: true, encoding: .utf8)
         return url
+    }
+
+    private func generateTextSummary() -> String {
+        let cal = Calendar.current
+        let items = allExpenses.filter {
+            !$0.isIncome
+                && cal.isDate($0.createdAt, equalTo: selectedMonth, toGranularity: .month)
+                && (exportTag == "全部" || $0.tag == exportTag)
+        }
+        let total = items.reduce(0) { $0 + $1.amount }
+        let grouped = Dictionary(grouping: items, by: \.category)
+            .map { (cat: $0.key, sum: $0.value.reduce(0) { $0 + $1.amount }, count: $0.value.count) }
+            .sorted { $0.sum > $1.sum }
+        var lines = ["📊 \(ContentView.monthKey(for: selectedMonth)) 帳單摘要（\(exportTag)）", "總支出：\(currency)\(String(format: "%.0f", total))（\(items.count) 筆）", ""]
+        for row in grouped {
+            lines.append("\(ExpenseCategory.icon(for: row.cat)) \(row.cat)：\(currency)\(String(format: "%.0f", row.sum))（\(row.count) 筆）")
+        }
+        return lines.joined(separator: "\n")
     }
 }
 

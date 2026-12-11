@@ -25,7 +25,7 @@ struct LocalExpenseParser: ExpenseParserProtocol {
             "外賣", "麥當勞", "肯德基", "茶餐廳", "壽司", "火鍋", "燒烤", "麵包", "蛋糕", "甜品", "雪糕", "水果",
             "飲料", "水", "酒", "啤酒", "紅酒", "拉麵", "米線", "便當", "手搖", "星巴克", "starbucks", "cafe",
             "可樂", "汽水", "雪碧", "檸檬茶", "檸茶", "凍檸茶", "燒賣", "魚蛋", "點心", "零食", "薯片", "朱古力",
-            "買餸", "街市", "豬肉", "牛肉", "雞肉", "魚", "蝦", "菜心", "生菜", "白菜", "豆腐", "雞蛋", "米",
+            "買餸", "買菜", "街市", "豬肉", "牛肉", "雞肉", "魚", "蝦", "菜心", "生菜", "白菜", "豆腐", "雞蛋", "米",
             "譚仔", "大家樂", "大快活", "美心", "太興", "壽司郎", "元氣", "喜茶", "奈雪", "foodpanda", "keeta",
             "deliveroo", "薩莉亞", "吉野家", "pacific", "燒味", "叉燒", "燒肉", "自助餐", "糖水", "居酒屋", "酒吧"
         ]),
@@ -83,7 +83,8 @@ struct LocalExpenseParser: ExpenseParserProtocol {
         guard !trimmed.isEmpty else { return [] }
 
         let (baseDate, noDate) = extractDate(from: stripPrefix(trimmed))
-        let (baseTag, noTag) = extractTag(from: noDate)
+        let correctedText = applySelfCorrection(noDate)
+        let (baseTag, noTag) = extractTag(from: correctedText)
         let (basePay, cleaned) = extractPaymentMethod(from: noTag)
 
         // 1. Try splitting by explicit connectors first
@@ -130,9 +131,21 @@ struct LocalExpenseParser: ExpenseParserProtocol {
     func parse(_ rawText: String) -> ParsedExpense {
         let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         let (date, noDate) = extractDate(from: stripPrefix(trimmed))
-        let (tag, noTag) = extractTag(from: noDate)
+        let correctedText = applySelfCorrection(noDate)
+        let (tag, noTag) = extractTag(from: correctedText)
         let (pay, cleaned) = extractPaymentMethod(from: noTag)
         return parseSingle(cleaned, rawText: trimmed, fallbackDate: date, fallbackTag: tag, fallbackPay: pay)
+    }
+
+    /// Handles spoken self-correction like "食飯800蚊，唔係，係850蚊" -> "食飯 850蚊"
+    private func applySelfCorrection(_ text: String) -> String {
+        let pattern = "(?:\\d+(?:\\.\\d{1,2})?|[零〇一二兩两三四五六七八九十拾廿卅百佰千仟萬万]+)\\s*\(Self.localCurrencyWords)?\\s*[，,。\\s]*(?:唔係|不是|講錯|讲错|改為|改为|改做|應該係|应该是)[，,。\\s]*(?:係|是)?"
+        if let match = firstMatch(in: text, pattern: pattern) {
+            var updated = text
+            updated.replaceSubrange(match.fullRange, with: " ")
+            return updated.trimmingCharacters(in: .whitespaces)
+        }
+        return text
     }
 
     private func parseSingle(
@@ -197,6 +210,12 @@ struct LocalExpenseParser: ExpenseParserProtocol {
         }
 
         var finalAmount = amount ?? 0.0
+        // Unit multiplication: e.g. "兩斤豬肉每斤40蚊" -> 2 * 40 = 80
+        let multiplier = extractMultiplier(from: cleaned)
+        if multiplier > 1 && finalAmount > 0 {
+            noteParts.append("\(multiplier)份 × \(String(format: "%.0f", finalAmount))")
+            finalAmount = finalAmount * Double(multiplier)
+        }
         if aaDivisor > 1 && finalAmount > 0 {
             noteParts.append("AA \(aaDivisor)人（原額 \(String(format: "%.0f", finalAmount))）")
             finalAmount = finalAmount / Double(aaDivisor)
@@ -237,6 +256,23 @@ struct LocalExpenseParser: ExpenseParserProtocol {
         let lower = text.lowercased()
         let incomeKeywords = ["收入", "出糧", "人工", "薪水", "工資", "獎金", "花紅", "收到", "收返", "俾返", "退稅", "股息", "兼職", "賺左", "賺咗", "利是", "紅包"]
         return incomeKeywords.contains(where: { lower.contains($0) })
+    }
+
+    private func extractMultiplier(from text: String) -> Int {
+        // Never multiply if total-price words appear ("一共", "合共", "總共")
+        if text.range(of: "一共|合共|總共|总共|共", options: .regularExpression) != nil {
+            return 1
+        }
+        // Trigger only when explicit unit-price words appear ("每斤", "每杯", "每個", "每份", "各")
+        guard text.range(of: "每[斤杯個个份支罐盒包張张碗碟]|各\\s*\\d+", options: .regularExpression) != nil else {
+            return 1
+        }
+        if let match = firstMatch(in: text, pattern: "([2-9]|兩|两|二|三|四|五|六|七|八|九)\\s*(?:斤|杯|個|个|份|支|罐|盒|包|張|张|碗|碟)") {
+            let token = match.groups[1]
+            if let num = Int(token) { return num }
+            if let ch = token.first, let d = Self.chineseDigits[ch] { return max(1, d) }
+        }
+        return 1
     }
 
     private func extractAADivisor(from text: String) -> (Int, String) {

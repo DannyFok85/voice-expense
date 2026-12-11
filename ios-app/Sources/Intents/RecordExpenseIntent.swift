@@ -52,11 +52,15 @@ struct RecordExpenseIntent: AppIntent {
             return .result(value: msg, dialog: IntentDialog("\(msg)"))
         }
 
-        // 2. All-in-One: Question / Query command (uses real Cloud AI if enabled, else Offline QA)
+        // 2. All-in-One: Question / Query command (Direct AI -> Cloud AI -> Offline QA)
         if OfflineFinanceQA.isQuestion(trimmed) {
             let all = (try? context.fetch(FetchDescriptor<ExpenseItem>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)]))) ?? []
             let budget = UserDefaults.standard.double(forKey: "monthlyBudget")
             let activeBudget = budget > 0 ? budget : 5000
+            if DirectAIService.hasAPIKey,
+               let directReply = await DirectAIService.ask(question: trimmed, allExpenses: all, monthlyBudget: activeBudget, currency: currency) {
+                return .result(value: directReply, dialog: IntentDialog("\(directReply)"))
+            }
             let useCloudAI = UserDefaults.standard.bool(forKey: "useCloudAI")
             if useCloudAI, let aiReply = await AskAIExpenseIntent.askCloudAI(question: trimmed, all: all, budget: activeBudget, currency: currency) {
                 return .result(value: aiReply, dialog: IntentDialog("\(aiReply)"))
@@ -103,19 +107,20 @@ struct RecordExpenseIntent: AppIntent {
         }
         try context.save()
 
+        let briefReply = (UserDefaults.standard.string(forKey: "voiceReplyStyle") ?? "detailed") == "brief"
         let effectiveItems = savedItems.isEmpty ? items : savedItems
         if effectiveItems.count == 1, let first = effectiveItems.first {
             let amt = formatAmt(first.amount)
             if first.amount > 0 {
                 let tagNote = first.tag != "個人" ? " #\(first.tag)" : ""
-                let msg = "已記錄：\(first.title)，\(currency)\(amt)（\(first.category)\(tagNote)）"
+                let msg = briefReply ? "記咗 \(currency)\(amt)" : "已記錄：\(first.title)，\(currency)\(amt)（\(first.category)\(tagNote)）"
                 return .result(value: msg, dialog: IntentDialog("\(msg)"))
             }
             let msg = "已記錄：\(first.title)，但未偵測到金額，請稍後補填。"
             return .result(value: msg, dialog: IntentDialog("\(msg)"))
         } else {
             let sum = effectiveItems.reduce(0) { $0 + $1.amount }
-            let msg = "已自動拆單記錄 \(effectiveItems.count) 筆，合共 \(currency)\(formatAmt(sum))。"
+            let msg = briefReply ? "記咗 \(effectiveItems.count) 筆，共 \(currency)\(formatAmt(sum))" : "已自動拆單記錄 \(effectiveItems.count) 筆，合共 \(currency)\(formatAmt(sum))。"
             return .result(value: msg, dialog: IntentDialog("\(msg)"))
         }
     }

@@ -159,6 +159,7 @@ struct ReceiptScannerSheet: View {
 
     private static func extractReceiptFields(from lines: [String]) -> (title: String, amount: Double, category: String) {
         let totalKeywords = ["總計", "总计", "合計", "合计", "應付", "应付", "實付", "实付", "total", "amount", "net", "grand"]
+        let ignoreKeywords = ["找續", "找贖", "找零", "change", "餘額", "余额", "balance", "積分", "积分", "points", "電話", "tel", "fax", "日期", "date", "單號", "receipt"]
         let priceRegex = try? NSRegularExpression(pattern: "(?:hk\\$|\\$)?\\s*(\\d+(?:\\.\\d{1,2})?)", options: [.caseInsensitive])
 
         var bestTotal: Double = 0
@@ -166,6 +167,7 @@ struct ReceiptScannerSheet: View {
 
         for line in lines {
             let lower = line.lowercased()
+            if ignoreKeywords.contains(where: { lower.contains($0) }) { continue }
             let nsRange = NSRange(line.startIndex..<line.endIndex, in: line)
             let matches = priceRegex?.matches(in: line, range: nsRange) ?? []
             let nums = matches.compactMap { m -> Double? in

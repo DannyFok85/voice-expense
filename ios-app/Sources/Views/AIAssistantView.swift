@@ -263,7 +263,32 @@ struct AIAssistantView: View {
         inputText = ""
         messages.append(ChatMessage(isUser: true, text: question))
 
-        // 100% Offline instant Q&A mode (default for App Store edition)
+        // 1. Direct iPhone -> DeepSeek/OpenAI API (Zero PC needed!)
+        if DirectAIService.hasAPIKey {
+            isLoading = true
+            Task {
+                if let directReply = await DirectAIService.ask(
+                    question: question,
+                    allExpenses: allExpenses,
+                    monthlyBudget: monthlyBudget,
+                    currency: currency
+                ) {
+                    await MainActor.run {
+                        messages.append(ChatMessage(isUser: false, text: directReply))
+                        isLoading = false
+                    }
+                    return
+                }
+                let fallback = OfflineFinanceQA.answer(question: question, allExpenses: allExpenses, monthlyBudget: monthlyBudget, currency: currency)
+                await MainActor.run {
+                    messages.append(ChatMessage(isUser: false, text: fallback))
+                    isLoading = false
+                }
+            }
+            return
+        }
+
+        // 2. 100% Offline instant Q&A mode (default when no API key & cloud off)
         if !useCloudAI {
             let reply = OfflineFinanceQA.answer(
                 question: question,
