@@ -49,9 +49,9 @@ struct RecordExpenseIntent: AppIntent {
             : String(format: "%.2f", parsed.amount)
 
         if parsed.amount > 0 {
-            return .result(dialog: "已記錄：\(parsed.title)，\(currency)\(amountText)（\(parsed.category)）")
+            return .result(dialog: IntentDialog("已記錄：\(parsed.title)，\(currency)\(amountText)（\(parsed.category)）"))
         } else {
-            return .result(dialog: "已記錄：\(parsed.title)，但未偵測到金額，請稍後在 App 補填。")
+            return .result(dialog: IntentDialog("已記錄：\(parsed.title)，但未偵測到金額，請稍後在 App 補填。"))
         }
     }
 }
