@@ -2,6 +2,7 @@ import Charts
 import LocalAuthentication
 import SwiftData
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ContentView: View {
     @Environment(\.modelContext) private var context
@@ -145,14 +146,15 @@ struct ExpensesHomeView: View {
     @State private var selectedTag: String = "全部"
     @State private var searchText: String = ""
     @State private var editingItem: ExpenseItem?
+    @State private var showReceiptScanner: Bool = false
 
-    private var monthExpenses: [ExpenseItem] {
+    private var monthItems: [ExpenseItem] {
         let cal = Calendar.current
         return allExpenses.filter { cal.isDate($0.createdAt, equalTo: selectedMonth, toGranularity: .month) }
     }
 
     private var filteredExpenses: [ExpenseItem] {
-        monthExpenses.filter { item in
+        monthItems.filter { item in
             let catOK = selectedCategory == "全部" || item.category == selectedCategory
             let tagOK = selectedTag == "全部" || item.tag == selectedTag
             let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -165,15 +167,35 @@ struct ExpensesHomeView: View {
         }
     }
 
-    private var monthTotal: Double {
-        monthExpenses.reduce(0) { $0 + $1.amount }
+    private var monthExpenseTotal: Double {
+        monthItems.filter { !$0.isIncome }.reduce(0) { $0 + $1.amount }
+    }
+
+    private var monthIncomeTotal: Double {
+        monthItems.filter { $0.isIncome }.reduce(0) { $0 + $1.amount }
     }
 
     private var todayTotal: Double {
         let cal = Calendar.current
         return allExpenses
-            .filter { cal.isDateInToday($0.createdAt) }
+            .filter { !$0.isIncome && cal.isDateInToday($0.createdAt) }
             .reduce(0) { $0 + $1.amount }
+    }
+
+    private var streakDays: Int {
+        let cal = Calendar.current
+        let uniqueDays = Set(allExpenses.map { cal.startOfDay(for: $0.createdAt) })
+        var streak = 0
+        var checkDay = cal.startOfDay(for: .now)
+        if !uniqueDays.contains(checkDay), let yesterday = cal.date(byAdding: .day, value: -1, to: checkDay) {
+            checkDay = yesterday
+        }
+        while uniqueDays.contains(checkDay) {
+            streak += 1
+            guard let prev = cal.date(byAdding: .day, value: -1, to: checkDay) else { break }
+            checkDay = prev
+        }
+        return streak
     }
 
     private var monthTitle: String {
@@ -193,6 +215,13 @@ struct ExpensesHomeView: View {
             .navigationTitle("語音記帳本")
             .searchable(text: $searchText, prompt: "搜尋項目、支付方式或備註")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        showReceiptScanner = true
+                    } label: {
+                        Label("掃收據", systemImage: "camera.viewfinder")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     HStack(spacing: 4) {
                         Button { shiftMonth(-1) } label: { Image(systemName: "chevron.left") }
@@ -206,27 +235,40 @@ struct ExpensesHomeView: View {
             .sheet(item: $editingItem) { item in
                 EditExpenseSheet(item: item)
             }
+            .sheet(isPresented: $showReceiptScanner) {
+                ReceiptScannerSheet()
+            }
         }
     }
 
     @ViewBuilder
     private var summarySection: some View {
-        let progress = monthlyBudget > 0 ? min(1.0, monthTotal / monthlyBudget) : 0
-        let remain = monthlyBudget - monthTotal
+        let progress = monthlyBudget > 0 ? min(1.0, monthExpenseTotal / monthlyBudget) : 0
+        let remain = monthlyBudget - monthExpenseTotal
         let barColor: Color = remain < 0 ? .red : (progress >= 0.8 ? .orange : .blue)
         Section {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("\(monthTitle)總消費")
-                            .font(.caption)
-                            .foregroundStyle(Color.secondary)
-                        Text(formatMoney(monthTotal))
+                        HStack(spacing: 6) {
+                            Text("\(monthTitle)總支出")
+                                .font(.caption)
+                                .foregroundStyle(Color.secondary)
+                            if streakDays > 0 {
+                                Text("🔥 連續 \(streakDays) 天")
+                                    .font(.caption2.bold())
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.orange.opacity(0.18), in: Capsule())
+                                    .foregroundStyle(Color.orange)
+                            }
+                        }
+                        Text(formatMoney(monthExpenseTotal))
                             .font(.system(size: 32, weight: .bold, design: .rounded))
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 2) {
-                        Text("今日")
+                        Text("今日支出")
                             .font(.caption2)
                             .foregroundStyle(Color.secondary)
                         Text(formatMoney(todayTotal))
@@ -238,9 +280,21 @@ struct ExpensesHomeView: View {
                     .background(Color.cyan.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
                 }
 
+                if monthIncomeTotal > 0 {
+                    let net = monthIncomeTotal - monthExpenseTotal
+                    HStack {
+                        Text("本月收入 \(formatMoney(monthIncomeTotal))")
+                            .foregroundStyle(Color.green)
+                        Spacer()
+                        Text("淨結餘 \(net >= 0 ? "+" : "-")\(formatMoney(abs(net)))")
+                            .foregroundStyle(net >= 0 ? Color.green : Color.red)
+                    }
+                    .font(.caption.bold())
+                }
+
                 VStack(spacing: 6) {
                     HStack {
-                        Text("預算進度 \(Int(progress * 100))%（\(monthExpenses.count) 筆）")
+                        Text("預算進度 \(Int(progress * 100))%（\(monthItems.count) 筆）")
                         Spacer()
                         Text(remain >= 0 ? "剩餘 \(formatMoney(remain))" : "超支 \(formatMoney(abs(remain)))")
                             .foregroundStyle(remain >= 0 ? Color.secondary : Color.red)
@@ -260,7 +314,7 @@ struct ExpensesHomeView: View {
     private var quickInputSection: some View {
         Section {
             HStack {
-                TextField("例如：豬肉48蚊菜心15蚊、食飯450蚊AA三人", text: $quickInput)
+                TextField("輸入消費或收入（例如：出糧25000蚊）", text: $quickInput)
                     .submitLabel(.done)
                     .onSubmit(addQuickExpense)
                 Button("記錄", action: addQuickExpense)
@@ -297,16 +351,16 @@ struct ExpensesHomeView: View {
 
     @ViewBuilder
     private var expenseListSection: some View {
-        let filteredSum = filteredExpenses.reduce(0) { $0 + $1.amount }
+        let filteredSum = filteredExpenses.filter { !$0.isIncome }.reduce(0) { $0 + $1.amount }
         let headerTitle = (searchText.isEmpty && selectedTag == "全部" && selectedCategory == "全部")
             ? "\(monthTitle)明細"
-            : "篩選結果（\(filteredExpenses.count) 筆 · 共 \(formatMoney(filteredSum))）"
+            : "篩選結果（\(filteredExpenses.count) 筆 · 支出 \(formatMoney(filteredSum))）"
         Section(headerTitle) {
             if filteredExpenses.isEmpty {
                 ContentUnavailableView(
-                    "未有消費紀錄",
+                    "未有紀錄",
                     systemImage: "mic.fill",
-                    description: Text("喊「記錄」直接語音記帳，或在上方輸入測試。")
+                    description: Text("喊「記錄」語音記帳，或點左上角相機離線掃描收據。")
                 )
             } else {
                 ForEach(filteredExpenses) { item in
@@ -322,10 +376,10 @@ struct ExpensesHomeView: View {
             editingItem = item
         } label: {
             HStack(spacing: 12) {
-                Text(ExpenseCategory.icon(for: item.category))
+                Text(item.isIncome ? "💰" : ExpenseCategory.icon(for: item.category))
                     .font(.title2)
                     .frame(width: 40, height: 40)
-                    .background(ExpenseCategory.color(for: item.category).opacity(0.16), in: RoundedRectangle(cornerRadius: 10))
+                    .background((item.isIncome ? Color.green : ExpenseCategory.color(for: item.category)).opacity(0.16), in: RoundedRectangle(cornerRadius: 10))
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.title)
@@ -333,7 +387,7 @@ struct ExpensesHomeView: View {
                         .foregroundStyle(Color.primary)
                         .lineLimit(1)
                     HStack(spacing: 5) {
-                        Text("\(item.category) · \(item.createdAt.formatted(date: .abbreviated, time: .shortened))")
+                        Text("\(item.isIncome ? "收入" : item.category) · \(item.createdAt.formatted(date: .abbreviated, time: .shortened))")
                             .font(.caption)
                             .foregroundStyle(Color.secondary)
                         if item.tag != "個人" {
@@ -344,15 +398,17 @@ struct ExpensesHomeView: View {
                         }
                         if item.source == "siri" {
                             badgeTag("Siri", color: .cyan)
+                        } else if item.source == "receipt" {
+                            badgeTag("收據", color: .mint)
                         }
                     }
                 }
 
                 Spacer()
 
-                Text("-\(formatMoney(item.amount))")
+                Text("\(item.isIncome ? "+" : "-")\(formatMoney(item.amount))")
                     .font(.body.bold())
-                    .foregroundStyle(Color.primary)
+                    .foregroundStyle(item.isIncome ? Color.green : Color.primary)
             }
         }
     }
@@ -401,7 +457,8 @@ struct ExpensesHomeView: View {
                 notes: parsed.notes,
                 createdAt: parsed.date,
                 tag: parsed.tag,
-                paymentMethod: parsed.paymentMethod
+                paymentMethod: parsed.paymentMethod,
+                isIncome: parsed.isIncome
             )
             context.insert(item)
         }
@@ -431,12 +488,15 @@ struct EditExpenseSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                Toggle("此筆為「收入」（非支出）", isOn: $item.isIncome)
                 TextField("項目名稱", text: $item.title)
                 TextField("金額", value: $item.amount, format: .number)
                     .keyboardType(.decimalPad)
-                Picker("分類", selection: $item.category) {
-                    ForEach(ExpenseCategory.allCases) { cat in
-                        Text("\(cat.icon) \(cat.rawValue)").tag(cat.rawValue)
+                if !item.isIncome {
+                    Picker("分類", selection: $item.category) {
+                        ForEach(ExpenseCategory.allCases) { cat in
+                            Text("\(cat.icon) \(cat.rawValue)").tag(cat.rawValue)
+                        }
                     }
                 }
                 Picker("標籤", selection: $item.tag) {
@@ -453,27 +513,26 @@ struct EditExpenseSheet: View {
                 TextField("備註", text: $item.notes)
 
                 if !item.rawText.isEmpty {
-                    Section("原始語音") {
+                    Section("原始紀錄") {
                         Text(item.rawText)
                             .foregroundStyle(Color.secondary)
                     }
                 }
 
                 Section {
-                    Button("刪除此筆消費", role: .destructive) {
+                    Button("刪除此筆紀錄", role: .destructive) {
                         context.delete(item)
                         dismiss()
                     }
                 }
             }
-            .navigationTitle("編輯消費")
+            .navigationTitle("編輯紀錄")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { originalCategory = item.category }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") {
-                        // Learn personal habit when user corrects category
-                        if item.category != originalCategory {
+                        if !item.isIncome && item.category != originalCategory {
                             CategoryMemoryStore.learn(keyword: item.title, category: item.category)
                         }
                         dismiss()
@@ -492,10 +551,19 @@ struct StatsView: View {
 
     private var activeExpenses: [ExpenseItem] {
         let cal = Calendar.current
+        let onlySpending = allExpenses.filter { !$0.isIncome }
         if rangeMode == "week" {
-            return allExpenses.filter { cal.isDate($0.createdAt, equalTo: .now, toGranularity: .weekOfYear) }
+            return onlySpending.filter { cal.isDate($0.createdAt, equalTo: .now, toGranularity: .weekOfYear) }
         }
-        return allExpenses.filter { cal.isDate($0.createdAt, equalTo: selectedMonth, toGranularity: .month) }
+        return onlySpending.filter { cal.isDate($0.createdAt, equalTo: selectedMonth, toGranularity: .month) }
+    }
+
+    private var previousMonthTotal: Double {
+        let cal = Calendar.current
+        guard let prevMonth = cal.date(byAdding: .month, value: -1, to: selectedMonth) else { return 0 }
+        return allExpenses
+            .filter { !$0.isIncome && cal.isDate($0.createdAt, equalTo: prevMonth, toGranularity: .month) }
+            .reduce(0) { $0 + $1.amount }
     }
 
     private var total: Double {
@@ -507,6 +575,15 @@ struct StatsView: View {
         return grouped
             .map { (category: $0.key, total: $0.value.reduce(0) { $0 + $1.amount }, count: $0.value.count) }
             .sorted { $0.total > $1.total }
+    }
+
+    private var byDay: [(day: String, total: Double)] {
+        let f = DateFormatter()
+        f.dateFormat = "MM/dd"
+        let grouped = Dictionary(grouping: activeExpenses) { f.string(from: $0.createdAt) }
+        return grouped
+            .map { (day: $0.key, total: $0.value.reduce(0) { $0 + $1.amount }) }
+            .sorted { $0.day < $1.day }
     }
 
     private var rangeTitle: String {
@@ -527,6 +604,10 @@ struct StatsView: View {
                     .pickerStyle(.segmented)
                 }
 
+                if rangeMode == "month" {
+                    monthComparisonSection
+                }
+
                 if !byCategory.isEmpty {
                     Section("\(rangeTitle)消費分佈") {
                         Chart(byCategory, id: \.category) { row in
@@ -538,7 +619,7 @@ struct StatsView: View {
                             .cornerRadius(6)
                             .foregroundStyle(ExpenseCategory.color(for: row.category))
                         }
-                        .frame(height: 210)
+                        .frame(height: 200)
                         .chartBackground { _ in
                             VStack(spacing: 2) {
                                 Text(rangeTitle)
@@ -548,7 +629,20 @@ struct StatsView: View {
                                     .font(.title3.bold())
                             }
                         }
-                        .padding(.vertical, 8)
+                        .padding(.vertical, 6)
+                    }
+
+                    Section("\(rangeTitle)每日趨勢") {
+                        Chart(byDay, id: \.day) { row in
+                            BarMark(
+                                x: .value("日期", row.day),
+                                y: .value("金額", row.total)
+                            )
+                            .foregroundStyle(Color.cyan.gradient)
+                            .cornerRadius(4)
+                        }
+                        .frame(height: 150)
+                        .padding(.vertical, 6)
                     }
                 }
 
@@ -575,6 +669,37 @@ struct StatsView: View {
                 }
             }
             .navigationTitle("消費統計")
+        }
+    }
+
+    @ViewBuilder
+    private var monthComparisonSection: some View {
+        let diff = total - previousMonthTotal
+        Section("與上月對比") {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("上月支出：\(currency)\(String(format: "%.0f", previousMonthTotal))")
+                        .font(.caption)
+                        .foregroundStyle(Color.secondary)
+                    if previousMonthTotal == 0 {
+                        Text("上月暫無紀錄")
+                            .font(.subheadline)
+                            .foregroundStyle(Color.secondary)
+                    } else if diff > 0 {
+                        Text("較上月增加 \(currency)\(String(format: "%.0f", diff)) (+\(Int((diff / previousMonthTotal) * 100))%)")
+                            .font(.subheadline.bold())
+                            .foregroundStyle(Color.red)
+                    } else {
+                        Text("較上月節省 \(currency)\(String(format: "%.0f", abs(diff))) (-\(Int((abs(diff) / previousMonthTotal) * 100))%)")
+                            .font(.subheadline.bold())
+                            .foregroundStyle(Color.green)
+                    }
+                }
+                Spacer()
+                Image(systemName: diff > 0 ? "arrow.up.right.circle.fill" : "arrow.down.right.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(diff > 0 ? Color.red : Color.green)
+            }
         }
     }
 }
@@ -622,10 +747,14 @@ struct SettingsView: View {
     @AppStorage("currency") private var currency: String = "HK$"
     @AppStorage("appearanceMode") private var appearanceMode: String = "system"
     @AppStorage("requireFaceID") private var requireFaceID: Bool = false
+    @AppStorage("dailyReminderEnabled") private var dailyReminderEnabled: Bool = false
+    @AppStorage("dailyReminderHour") private var dailyReminderHour: Int = 21
 
     let selectedMonth: Date
     @State private var showAddBill = false
     @State private var exportTag: String = "全部"
+    @State private var showRestorePicker = false
+    @State private var restoreMessage: String = ""
 
     var body: some View {
         NavigationStack {
@@ -637,6 +766,19 @@ struct SettingsView: View {
                         Text("深色模式").tag("dark")
                     }
                     Toggle("開啟 Face ID / 密碼鎖定 App", isOn: $requireFaceID)
+                }
+
+                Section("每日記帳提醒") {
+                    Toggle("開啟每日提醒", isOn: $dailyReminderEnabled)
+                        .onChange(of: dailyReminderEnabled) { _, on in
+                            ReminderService.scheduleDailyReminder(enabled: on, hour: dailyReminderHour, minute: 0)
+                        }
+                    if dailyReminderEnabled {
+                        Stepper("提醒時間：每日 \(dailyReminderHour):00", value: $dailyReminderHour, in: 8...23)
+                            .onChange(of: dailyReminderHour) { _, h in
+                                ReminderService.scheduleDailyReminder(enabled: true, hour: h, minute: 0)
+                            }
+                    }
                 }
 
                 Section("預算與幣別") {
@@ -686,8 +828,8 @@ struct SettingsView: View {
                     }
                 }
 
-                Section("匯出資料") {
-                    Picker("匯出範圍", selection: $exportTag) {
+                Section("備份、還原與匯出") {
+                    Picker("CSV 匯出範圍", selection: $exportTag) {
                         Text("全部標籤").tag("全部")
                         ForEach(ExpenseTag.allCases) { t in
                             Text(t.rawValue).tag(t.rawValue)
@@ -695,20 +837,35 @@ struct SettingsView: View {
                     }
                     if let csvURL = generateCSVFile() {
                         ShareLink(item: csvURL) {
-                            Label("匯出本月 CSV 報表", systemImage: "square.and.arrow.up")
+                            Label("匯出本月 CSV 報表", systemImage: "tablecells")
                         }
                     }
-                }
-
-                Section("v1.2 語音神技") {
-                    Text("• 免連接詞拆單：「豬肉48蚊菜心15蚊豆腐8蚊」\n• 自動 AA：「食飯450蚊AA三人」→ 記 150\n• 外幣折算：「拉麵1200円」「打車50人民幣」\n• 標籤／支付：「搭的士85蚊報銷」「八達通買奶茶30蚊」\n• 語音撤銷：在捷徑綁定「取消上一筆」即可撤銷！")
-                        .font(.footnote)
-                        .foregroundStyle(Color.secondary)
+                    if let backupURL = BackupService.createBackupFile(expenses: allExpenses, recurring: recurringBills) {
+                        ShareLink(item: backupURL) {
+                            Label("一鍵備份全部資料 (JSON)", systemImage: "icloud.and.arrow.up")
+                        }
+                    }
+                    Button {
+                        showRestorePicker = true
+                    } label: {
+                        Label("從備份檔還原資料", systemImage: "icloud.and.arrow.down")
+                    }
+                    if !restoreMessage.isEmpty {
+                        Text(restoreMessage)
+                            .font(.caption)
+                            .foregroundStyle(Color.green)
+                    }
                 }
             }
             .navigationTitle("設定")
             .sheet(isPresented: $showAddBill) {
                 AddRecurringBillSheet()
+            }
+            .fileImporter(isPresented: $showRestorePicker, allowedContentTypes: [.json]) { result in
+                if case .success(let url) = result {
+                    let count = BackupService.restore(from: url, context: context, existingExpenses: allExpenses)
+                    restoreMessage = "已成功還原 \(count) 筆紀錄！"
+                }
             }
         }
     }
@@ -719,13 +876,13 @@ struct SettingsView: View {
             cal.isDate($0.createdAt, equalTo: selectedMonth, toGranularity: .month)
                 && (exportTag == "全部" || $0.tag == exportTag)
         }
-        var csv = "\u{FEFF}時間,項目,分類,標籤,支付方式,金額,來源,備註\n"
+        var csv = "\u{FEFF}時間,類型,項目,分類,標籤,支付方式,金額,來源,備註\n"
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd HH:mm"
         for item in items {
             let safeTitle = item.title.replacingOccurrences(of: ",", with: " ")
             let safeNotes = item.notes.replacingOccurrences(of: ",", with: " ")
-            csv += "\(f.string(from: item.createdAt)),\(safeTitle),\(item.category),\(item.tag),\(item.paymentMethod),\(item.amount),\(item.source),\(safeNotes)\n"
+            csv += "\(f.string(from: item.createdAt)),\(item.isIncome ? "收入" : "支出"),\(safeTitle),\(item.category),\(item.tag),\(item.paymentMethod),\(item.amount),\(item.source),\(safeNotes)\n"
         }
         let name = "expenses-\(ContentView.monthKey(for: selectedMonth))-\(exportTag).csv"
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)

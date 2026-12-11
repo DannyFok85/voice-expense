@@ -9,6 +9,7 @@ struct ParsedExpense {
     let tag: String
     let paymentMethod: String
     let notes: String
+    let isIncome: Bool
 }
 
 /// Phase 2 extension point: swap in a server AI parser when ready.
@@ -217,7 +218,8 @@ struct LocalExpenseParser: ExpenseParserProtocol {
         }
 
         // Check personal habit memory first, then built-in dictionary
-        let category = CategoryMemoryStore.match(in: cleaned) ?? detectCategory(cleaned)
+        let isIncome = detectIncome(cleaned)
+        let category = isIncome ? "其他" : (CategoryMemoryStore.match(in: cleaned) ?? detectCategory(cleaned))
         return ParsedExpense(
             amount: finalAmount,
             title: title,
@@ -226,8 +228,15 @@ struct LocalExpenseParser: ExpenseParserProtocol {
             date: itemDate,
             tag: itemTag,
             paymentMethod: itemPay,
-            notes: noteParts.joined(separator: " · ")
+            notes: noteParts.joined(separator: " · "),
+            isIncome: isIncome
         )
+    }
+
+    private func detectIncome(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        let incomeKeywords = ["收入", "出糧", "人工", "薪水", "工資", "獎金", "花紅", "收到", "收返", "俾返", "退稅", "股息", "兼職", "賺左", "賺咗", "利是", "紅包"]
+        return incomeKeywords.contains(where: { lower.contains($0) })
     }
 
     private func extractAADivisor(from text: String) -> (Int, String) {

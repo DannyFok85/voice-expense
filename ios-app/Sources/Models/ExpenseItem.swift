@@ -15,6 +15,7 @@ final class ExpenseItem {
     var createdAt: Date
     var tag: String = "個人"
     var paymentMethod: String = ""
+    var isIncome: Bool = false
 
     init(
         amount: Double,
@@ -26,7 +27,8 @@ final class ExpenseItem {
         aiAnalyzed: Bool = false,
         createdAt: Date = .now,
         tag: String = "個人",
-        paymentMethod: String = ""
+        paymentMethod: String = "",
+        isIncome: Bool = false
     ) {
         self.id = UUID()
         self.amount = (amount * 100).rounded() / 100
@@ -39,6 +41,7 @@ final class ExpenseItem {
         self.createdAt = createdAt
         self.tag = tag
         self.paymentMethod = paymentMethod
+        self.isIncome = isIncome
     }
 }
 

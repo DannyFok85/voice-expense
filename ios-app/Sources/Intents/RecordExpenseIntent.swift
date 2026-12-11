@@ -48,7 +48,8 @@ struct RecordExpenseIntent: AppIntent {
                 notes: parsed.notes,
                 createdAt: parsed.date,
                 tag: parsed.tag,
-                paymentMethod: parsed.paymentMethod
+                paymentMethod: parsed.paymentMethod,
+                isIncome: parsed.isIncome
             )
             context.insert(item)
         }
@@ -108,7 +109,7 @@ struct QueryExpenseIntent: AppIntent {
         let all = (try? context.fetch(descriptor)) ?? []
 
         let cal = Calendar.current
-        let monthItems = all.filter { cal.isDate($0.createdAt, equalTo: .now, toGranularity: .month) }
+        let monthItems = all.filter { !$0.isIncome && cal.isDate($0.createdAt, equalTo: .now, toGranularity: .month) }
         let todayTotal = monthItems.filter { cal.isDateInToday($0.createdAt) }.reduce(0) { $0 + $1.amount }
         let monthTotal = monthItems.reduce(0) { $0 + $1.amount }
 
