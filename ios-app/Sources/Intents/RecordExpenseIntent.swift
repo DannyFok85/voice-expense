@@ -17,12 +17,12 @@ enum ExpenseStore {
 
 struct RecordExpenseIntent: AppIntent {
     static var title: LocalizedStringResource = "記錄消費"
-    static var description = IntentDescription("免解鎖直接用語音記錄一筆或多筆消費，支援尋日補記。")
+    static var description = IntentDescription("免解鎖直接用語音記錄一筆或多筆消費，支援AA、外幣換算、標籤與尋日補記。")
     static var openAppWhenRun: Bool = false
 
     @Parameter(
         title: "消費內容",
-        description: "例如：買左一杯奶茶30蚊同埋搭的士85蚊",
+        description: "例如：豬肉48蚊菜心15蚊、食飯450蚊AA三人、搭的士85蚊報銷",
         requestValueDialog: IntentDialog("請問買咗咩同幾錢？")
     )
     var utterance: String
@@ -45,7 +45,10 @@ struct RecordExpenseIntent: AppIntent {
                 category: parsed.category,
                 rawText: parsed.rawText,
                 source: "siri",
-                createdAt: parsed.date
+                notes: parsed.notes,
+                createdAt: parsed.date,
+                tag: parsed.tag,
+                paymentMethod: parsed.paymentMethod
             )
             context.insert(item)
         }
@@ -54,7 +57,8 @@ struct RecordExpenseIntent: AppIntent {
         if items.count == 1, let first = items.first {
             let amt = formatAmt(first.amount)
             if first.amount > 0 {
-                return .result(dialog: IntentDialog("已記錄：\(first.title)，\(currency)\(amt)（\(first.category)）"))
+                let tagNote = first.tag != "個人" ? " #\(first.tag)" : ""
+                return .result(dialog: IntentDialog("已記錄：\(first.title)，\(currency)\(amt)（\(first.category)\(tagNote)）"))
             }
             return .result(dialog: IntentDialog("已記錄：\(first.title)，但未偵測到金額，請稍後補填。"))
         } else {
@@ -65,6 +69,30 @@ struct RecordExpenseIntent: AppIntent {
 
     private func formatAmt(_ value: Double) -> String {
         value.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(value)) : String(format: "%.2f", value)
+    }
+}
+
+struct UndoLastExpenseIntent: AppIntent {
+    static var title: LocalizedStringResource = "取消上一筆"
+    static var description = IntentDescription("刪除最近一筆記錄的消費。")
+    static var openAppWhenRun: Bool = false
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let context = ExpenseStore.sharedContainer.mainContext
+        var descriptor = FetchDescriptor<ExpenseItem>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
+        descriptor.fetchLimit = 1
+        guard let latest = try? context.fetch(descriptor).first else {
+            return .result(dialog: IntentDialog("目前沒有可取消的消費紀錄。"))
+        }
+        let title = latest.title
+        let amount = latest.amount
+        let currency = UserDefaults.standard.string(forKey: "currency") ?? "HK$"
+        let amtStr = amount.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(amount)) : String(format: "%.2f", amount)
+
+        context.delete(latest)
+        try? context.save()
+        return .result(dialog: IntentDialog("已取消上一筆：\(title)（\(currency)\(amtStr)）。"))
     }
 }
 
@@ -104,8 +132,7 @@ struct VoiceExpenseShortcuts: AppShortcutsProvider {
             intent: RecordExpenseIntent(),
             phrases: [
                 "用 \(.applicationName) 記帳",
-                "用 \(.applicationName) 記錄消費",
-                "在 \(.applicationName) 記低消費"
+                "用 \(.applicationName) 記錄消費"
             ],
             shortTitle: "語音記帳",
             systemImageName: "mic.fill"
@@ -113,11 +140,18 @@ struct VoiceExpenseShortcuts: AppShortcutsProvider {
         AppShortcut(
             intent: QueryExpenseIntent(),
             phrases: [
-                "用 \(.applicationName) 查帳",
-                "問 \(.applicationName) 洗咗幾多錢"
+                "用 \(.applicationName) 查帳"
             ],
             shortTitle: "語音查帳",
             systemImageName: "chart.bar.fill"
+        )
+        AppShortcut(
+            intent: UndoLastExpenseIntent(),
+            phrases: [
+                "用 \(.applicationName) 取消上一筆"
+            ],
+            shortTitle: "取消上一筆",
+            systemImageName: "arrow.uturn.backward"
         )
     }
 }

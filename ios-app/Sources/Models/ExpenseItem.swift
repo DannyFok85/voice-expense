@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import SwiftUI
 
 @Model
 final class ExpenseItem {
@@ -12,6 +13,8 @@ final class ExpenseItem {
     var notes: String
     var aiAnalyzed: Bool
     var createdAt: Date
+    var tag: String = "個人"
+    var paymentMethod: String = ""
 
     init(
         amount: Double,
@@ -21,7 +24,9 @@ final class ExpenseItem {
         source: String = "manual",
         notes: String = "",
         aiAnalyzed: Bool = false,
-        createdAt: Date = .now
+        createdAt: Date = .now,
+        tag: String = "個人",
+        paymentMethod: String = ""
     ) {
         self.id = UUID()
         self.amount = (amount * 100).rounded() / 100
@@ -32,6 +37,8 @@ final class ExpenseItem {
         self.notes = notes
         self.aiAnalyzed = aiAnalyzed
         self.createdAt = createdAt
+        self.tag = tag
+        self.paymentMethod = paymentMethod
     }
 }
 
@@ -42,7 +49,7 @@ final class RecurringExpense {
     var amount: Double
     var category: String
     var dayOfMonth: Int
-    var lastAppliedMonth: String // "yyyy-MM"
+    var lastAppliedMonth: String
     var isEnabled: Bool
 
     init(
@@ -61,6 +68,63 @@ final class RecurringExpense {
         self.lastAppliedMonth = lastAppliedMonth
         self.isEnabled = isEnabled
     }
+}
+
+/// Local personal habit memory: remembers user category corrections.
+enum CategoryMemoryStore {
+    private static let key = "customCategoryMemory"
+
+    static func allRules() -> [String: String] {
+        UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
+    }
+
+    static func learn(keyword: String, category: String) {
+        let cleaned = keyword.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard cleaned.count >= 2 else { return }
+        var rules = allRules()
+        rules[cleaned] = category
+        UserDefaults.standard.set(rules, forKey: key)
+    }
+
+    static func match(in text: String) -> String? {
+        let lower = text.lowercased()
+        let rules = allRules().sorted { $0.key.count > $1.key.count }
+        for (kw, cat) in rules {
+            if lower.contains(kw) {
+                return cat
+            }
+        }
+        return nil
+    }
+}
+
+enum ExpenseTag: String, CaseIterable, Identifiable {
+    case personal = "個人"
+    case family = "家庭"
+    case reimburse = "報銷"
+
+    var id: String { rawValue }
+
+    var color: Color {
+        switch self {
+        case .personal: return .blue
+        case .family: return .orange
+        case .reimburse: return .green
+        }
+    }
+}
+
+enum PaymentMethodOption: String, CaseIterable, Identifiable {
+    case none = ""
+    case cash = "現金"
+    case octopus = "八達通"
+    case creditCard = "信用卡"
+    case payme = "PayMe"
+    case alipay = "Alipay"
+    case fps = "轉數快"
+
+    var id: String { rawValue }
+    var display: String { rawValue.isEmpty ? "未指定" : rawValue }
 }
 
 enum ExpenseCategory: String, CaseIterable, Identifiable {
@@ -88,7 +152,24 @@ enum ExpenseCategory: String, CaseIterable, Identifiable {
         }
     }
 
+    var chartColor: Color {
+        switch self {
+        case .food: return .orange
+        case .transport: return .cyan
+        case .shopping: return .pink
+        case .daily: return .mint
+        case .entertainment: return .purple
+        case .medical: return .red
+        case .housing: return .indigo
+        case .other: return .gray
+        }
+    }
+
     static func icon(for name: String) -> String {
         ExpenseCategory(rawValue: name)?.icon ?? "📦"
+    }
+
+    static func color(for name: String) -> Color {
+        ExpenseCategory(rawValue: name)?.chartColor ?? .gray
     }
 }
