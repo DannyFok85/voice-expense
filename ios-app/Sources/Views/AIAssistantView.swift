@@ -85,6 +85,10 @@ final class VoiceInputManager: ObservableObject {
         }
     }
 
+    func cancelRecording() {
+        stopAudioOnly()
+    }
+
     private func stopAudioOnly() {
         sessionToken = UUID()
         isRecording = false
@@ -318,6 +322,7 @@ struct AIAssistantView: View {
     }
 
     private func sendQuestion(_ question: String) {
+        voice.cancelRecording()
         isInputFocused = false
         inputText = ""
         messages.append(ChatMessage(isUser: true, text: question))
