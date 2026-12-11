@@ -294,45 +294,46 @@ struct ExpensesHomeView: View {
     private var summarySection: some View {
         let progress = monthlyBudget > 0 ? min(1.0, monthExpenseTotal / monthlyBudget) : 0
         let remain = monthlyBudget - monthExpenseTotal
-        let barColor: Color = remain < 0 ? .red : (progress >= 0.8 ? .orange : .blue)
+        let barColor: Color = remain < 0 ? .red : (progress >= 0.8 ? .orange : .cyan)
         Section {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
                             Text("\(monthTitle)總支出")
-                                .font(.caption)
-                                .foregroundStyle(Color.secondary)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(Color.white.opacity(0.75))
                             if streakDays > 0 {
                                 Text("🔥 連續 \(streakDays) 天")
                                     .font(.caption2.bold())
-                                    .padding(.horizontal, 6)
+                                    .padding(.horizontal, 7)
                                     .padding(.vertical, 2)
-                                    .background(Color.orange.opacity(0.18), in: Capsule())
+                                    .background(Color.orange.opacity(0.28), in: Capsule())
                                     .foregroundStyle(Color.orange)
                             }
                         }
                         Text(formatMoney(monthExpenseTotal))
-                            .font(.system(size: 32, weight: .bold, design: .rounded))
+                            .font(.system(size: 36, weight: .heavy, design: .rounded))
+                            .foregroundStyle(Color.white)
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 2) {
                         Text("今日支出")
                             .font(.caption2)
-                            .foregroundStyle(Color.secondary)
+                            .foregroundStyle(Color.white.opacity(0.7))
                         Text(formatMoney(todayTotal))
                             .font(.subheadline.bold())
                             .foregroundStyle(Color.cyan)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(Color.cyan.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
                 }
 
                 if monthIncomeTotal > 0 {
                     let net = monthIncomeTotal - monthExpenseTotal
                     HStack {
-                        Text("本月收入 \(formatMoney(monthIncomeTotal))")
+                        Text("收入 \(formatMoney(monthIncomeTotal))")
                             .foregroundStyle(Color.green)
                         Spacer()
                         Text("淨結餘 \(net >= 0 ? "+" : "-")\(formatMoney(abs(net)))")
@@ -346,16 +347,26 @@ struct ExpensesHomeView: View {
                         Text("預算進度 \(Int(progress * 100))%（\(monthItems.count) 筆）")
                         Spacer()
                         Text(remain >= 0 ? "剩餘 \(formatMoney(remain))" : "超支 \(formatMoney(abs(remain)))")
-                            .foregroundStyle(remain >= 0 ? Color.secondary : Color.red)
+                            .foregroundStyle(remain >= 0 ? Color.white.opacity(0.85) : Color.red)
                     }
                     .font(.caption)
-                    .foregroundStyle(Color.secondary)
+                    .foregroundStyle(Color.white.opacity(0.75))
 
                     ProgressView(value: progress)
                         .tint(barColor)
                 }
             }
-            .padding(.vertical, 6)
+            .padding(18)
+            .background(
+                LinearGradient(
+                    colors: [Color(red: 0.11, green: 0.15, blue: 0.28), Color(red: 0.07, green: 0.10, blue: 0.20)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                in: RoundedRectangle(cornerRadius: 20)
+            )
+            .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+            .listRowBackground(Color.clear)
         }
     }
 

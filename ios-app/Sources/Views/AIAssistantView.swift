@@ -7,6 +7,7 @@ struct ChatMessage: Identifiable {
     let id = UUID()
     let isUser: Bool
     let text: String
+    let timestamp: Date = .now
 }
 
 @MainActor
@@ -18,6 +19,7 @@ final class VoiceInputManager: ObservableObject {
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
     private let speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-HK"))
+    private var sessionToken = UUID()
 
     func toggleRecording(onFinal: @escaping (String) -> Void) {
         if isRecording {
@@ -38,7 +40,9 @@ final class VoiceInputManager: ObservableObject {
 
     private func beginSession() {
         stopAudioOnly()
-        transcript = ""
+        let token = UUID()
+        self.sessionToken = token
+        self.transcript = ""
 
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.record, mode: .measurement, options: .duckOthers)
@@ -61,13 +65,12 @@ final class VoiceInputManager: ObservableObject {
 
         recognitionTask = speechRecognizer?.recognitionTask(with: request) { [weak self] result, error in
             guard let self else { return }
-            if let result {
-                Task { @MainActor in
+            Task { @MainActor in
+                guard self.sessionToken == token, self.isRecording else { return }
+                if let result {
                     self.transcript = result.bestTranscription.formattedString
                 }
-            }
-            if error != nil {
-                Task { @MainActor in
+                if error != nil {
                     self.stopAudioOnly()
                 }
             }
@@ -83,6 +86,9 @@ final class VoiceInputManager: ObservableObject {
     }
 
     private func stopAudioOnly() {
+        sessionToken = UUID()
+        isRecording = false
+        transcript = ""
         if audioEngine.isRunning {
             audioEngine.stop()
             audioEngine.inputNode.removeTap(onBus: 0)
@@ -91,7 +97,6 @@ final class VoiceInputManager: ObservableObject {
         recognitionRequest = nil
         recognitionTask?.cancel()
         recognitionTask = nil
-        isRecording = false
     }
 }
 
@@ -106,7 +111,7 @@ struct AIAssistantView: View {
     @FocusState private var isInputFocused: Bool
 
     @State private var messages: [ChatMessage] = [
-        ChatMessage(isUser: false, text: "你好！我係你嘅 Hermes 私人財務助手。直接打字或者按下面麥克風講廣東話問我啦～")
+        ChatMessage(isUser: false, text: "你好！我係你嘅私人財務顧問 ✨\n直接打字或者按下面麥克風講廣東話，我即刻幫你計數同分析開支！")
     ]
     @State private var inputText: String = ""
     @State private var isLoading: Bool = false
@@ -114,44 +119,63 @@ struct AIAssistantView: View {
     private let quickPrompts = [
         "我今個月飲奶茶洗咗幾多錢？",
         "幫我分析今個月邊類洗得最多",
+        "每日仲可以洗幾多先唔會超支？",
         "俾啲實際慳錢建議"
     ]
+
+    private var statusBadge: (text: String, color: Color) {
+        if DirectAIService.hasAPIKey {
+            return ("真 AI 直連中", .green)
+        } else if useCloudAI {
+            return ("Hermes 伺服器", .cyan)
+        }
+        return ("離線快捷模式", .blue)
+    }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                // Status bar
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(statusBadge.color)
+                        .frame(width: 8, height: 8)
+                    Text(statusBadge.text)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Color.secondary)
+                    Spacer()
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 6)
+
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 12) {
+                        LazyVStack(alignment: .leading, spacing: 14) {
                             ForEach(messages) { msg in
-                                HStack {
-                                    if msg.isUser { Spacer(minLength: 40) }
-                                    Text(msg.text)
-                                        .font(.subheadline)
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 10)
-                                        .background(
-                                            msg.isUser ? Color.blue : Color.secondary.opacity(0.18),
-                                            in: RoundedRectangle(cornerRadius: 16)
-                                        )
-                                        .foregroundStyle(msg.isUser ? Color.white : Color.primary)
-                                    if !msg.isUser { Spacer(minLength: 40) }
-                                }
-                                .id(msg.id)
+                                messageBubble(msg)
+                                    .id(msg.id)
                             }
 
                             if isLoading {
-                                HStack(spacing: 8) {
-                                    ProgressView()
-                                    Text("Hermes 助手思考中...")
-                                        .font(.caption)
-                                        .foregroundStyle(Color.secondary)
+                                HStack(spacing: 10) {
+                                    aiAvatar
+                                    HStack(spacing: 8) {
+                                        ProgressView()
+                                            .scaleEffect(0.85)
+                                        Text("正在分析你嘅帳單...")
+                                            .font(.caption)
+                                            .foregroundStyle(Color.secondary)
+                                    }
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 10)
+                                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
                                 }
-                                .padding(.vertical, 4)
                             }
                         }
-                        .padding()
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
                     }
+                    .background(Color(.systemGroupedBackground))
                     .onTapGesture { isInputFocused = false }
                     .onChange(of: messages.count) { _, _ in
                         if let last = messages.last {
@@ -160,43 +184,50 @@ struct AIAssistantView: View {
                     }
                 }
 
-                // Quick prompts
+                // Quick prompt pills
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(quickPrompts, id: \.self) { q in
                             Button(q) {
                                 sendQuestion(q)
                             }
-                            .font(.caption)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .background(Color.blue.opacity(0.15), in: Capsule())
-                            .foregroundStyle(Color.blue)
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 8)
+                            .background(Color.indigo.opacity(0.12), in: Capsule())
+                            .foregroundStyle(Color.indigo)
                             .disabled(isLoading)
                         }
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
                 }
+                .background(Color(.systemBackground))
 
-                Divider()
-
-                HStack(spacing: 8) {
-                    // Tap to speak / tap again to send
+                // Floating Pill Input Bar
+                HStack(spacing: 10) {
                     Button {
                         isInputFocused = false
+                        let impact = UIImpactFeedbackGenerator(style: .medium)
+                        impact.impactOccurred()
                         voice.toggleRecording { spoken in
+                            inputText = ""
                             sendQuestion(spoken)
                         }
                     } label: {
-                        Image(systemName: voice.isRecording ? "stop.circle.fill" : "mic.circle.fill")
-                            .font(.title2)
-                            .foregroundStyle(voice.isRecording ? Color.red : Color.blue)
+                        Image(systemName: voice.isRecording ? "stop.fill" : "mic.fill")
+                            .font(.subheadline.bold())
+                            .foregroundStyle(Color.white)
+                            .frame(width: 36, height: 36)
+                            .background(
+                                (voice.isRecording ? Color.red : Color.indigo).gradient,
+                                in: Circle()
+                            )
                     }
                     .disabled(isLoading)
 
-                    TextField(voice.isRecording ? "正在聽你講（再點停止發送）..." : "問 Hermes 財務助手...", text: $inputText)
-                        .textFieldStyle(.roundedBorder)
+                    TextField(voice.isRecording ? "正在聽你講（再按紅色掣發送）..." : "問任何消費或理財問題...", text: $inputText)
+                        .font(.subheadline)
                         .focused($isInputFocused)
                         .submitLabel(.send)
                         .onSubmit {
@@ -208,54 +239,82 @@ struct AIAssistantView: View {
                         let q = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
                         if !q.isEmpty { sendQuestion(q) }
                     } label: {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.title2)
+                        Image(systemName: "arrow.up")
+                            .font(.subheadline.bold())
+                            .foregroundStyle(Color.white)
+                            .frame(width: 34, height: 34)
+                            .background(
+                                (inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isLoading ? Color.gray.opacity(0.4) : Color.blue),
+                                in: Circle()
+                            )
                     }
                     .disabled(inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isLoading)
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+                .padding(.horizontal, 14)
                 .padding(.vertical, 10)
+                .background(Color(.systemBackground))
             }
-            .navigationTitle("Hermes AI 助手")
+            .navigationTitle("AI 財務顧問")
+            .navigationBarTitleDisplayMode(.inline)
             .onChange(of: voice.transcript) { _, newText in
-                if voice.isRecording && !newText.isEmpty {
+                if voice.isRecording {
                     inputText = newText
                 }
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("清除") {
+                        inputText = ""
                         messages = [
                             ChatMessage(isUser: false, text: "對話已重置！有咩消費問題隨時問我～")
                         ]
                     }
-                    .font(.caption)
+                    .font(.caption.weight(.medium))
                 }
             }
         }
     }
 
-    private func buildExpenseSummary() -> String {
-        let cal = Calendar.current
-        let monthItems = allExpenses.filter { cal.isDate($0.createdAt, equalTo: .now, toGranularity: .month) }
-        let spending = monthItems.filter { !$0.isIncome }
-        let income = monthItems.filter { $0.isIncome }
-        let totalSpend = spending.reduce(0) { $0 + $1.amount }
-        let totalIncome = income.reduce(0) { $0 + $1.amount }
+    private var aiAvatar: some View {
+        Image(systemName: "sparkles")
+            .font(.caption.bold())
+            .foregroundStyle(Color.white)
+            .frame(width: 30, height: 30)
+            .background(
+                LinearGradient(colors: [.indigo, .cyan], startPoint: .topLeading, endPoint: .bottomTrailing),
+                in: Circle()
+            )
+    }
 
-        let f = DateFormatter()
-        f.dateFormat = "MM-dd HH:mm"
-
-        var lines: [String] = [
-            "幣別：\(currency)，每月預算：\(Int(monthlyBudget))",
-            "本月總支出：\(String(format: "%.2f", totalSpend))（\(spending.count)筆），本月總收入：\(String(format: "%.2f", totalIncome))",
-            "近期明細（最多80筆）："
-        ]
-        for item in monthItems.prefix(80) {
-            let typeStr = item.isIncome ? "收入" : "支出"
-            lines.append("- \(f.string(from: item.createdAt)) [\(typeStr)/\(item.category)/\(item.tag)] \(item.title): \(item.amount)")
+    private func messageBubble(_ msg: ChatMessage) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            if msg.isUser {
+                Spacer(minLength: 48)
+                Text(msg.text)
+                    .font(.subheadline)
+                    .padding(.horizontal, 15)
+                    .padding(.vertical, 11)
+                    .background(
+                        LinearGradient(colors: [.blue, .indigo], startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: 18)
+                    )
+                    .foregroundStyle(Color.white)
+            } else {
+                aiAvatar
+                Text(msg.text)
+                    .font(.subheadline)
+                    .lineSpacing(3)
+                    .padding(.horizontal, 15)
+                    .padding(.vertical, 11)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+                    .foregroundStyle(Color.primary)
+                    .shadow(color: Color.black.opacity(0.04), radius: 4, y: 2)
+                Spacer(minLength: 32)
+            }
         }
-        return lines.joined(separator: "\n")
     }
 
     private func sendQuestion(_ question: String) {
@@ -274,6 +333,7 @@ struct AIAssistantView: View {
                     currency: currency
                 ) {
                     await MainActor.run {
+                        inputText = ""
                         messages.append(ChatMessage(isUser: false, text: directReply))
                         isLoading = false
                     }
@@ -281,6 +341,7 @@ struct AIAssistantView: View {
                 }
                 let fallback = OfflineFinanceQA.answer(question: question, allExpenses: allExpenses, monthlyBudget: monthlyBudget, currency: currency)
                 await MainActor.run {
+                    inputText = ""
                     messages.append(ChatMessage(isUser: false, text: fallback))
                     isLoading = false
                 }
@@ -288,7 +349,7 @@ struct AIAssistantView: View {
             return
         }
 
-        // 2. 100% Offline instant Q&A mode (default when no API key & cloud off)
+        // 2. 100% Offline instant Q&A mode
         if !useCloudAI {
             let reply = OfflineFinanceQA.answer(
                 question: question,
@@ -301,7 +362,6 @@ struct AIAssistantView: View {
         }
 
         isLoading = true
-
         let base = aiServerURL.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard let url = URL(string: "\(base)/api/ai/chat") else {
             let fallback = OfflineFinanceQA.answer(question: question, allExpenses: allExpenses, monthlyBudget: monthlyBudget, currency: currency)
@@ -310,12 +370,11 @@ struct AIAssistantView: View {
             return
         }
 
-        let summary = buildExpenseSummary()
+        let summary = DirectAIService.buildSummary(allExpenses: allExpenses, monthlyBudget: monthlyBudget, currency: currency)
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.timeoutInterval = 30
-
         let body: [String: String] = ["question": question, "summary": summary]
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
 
@@ -332,9 +391,9 @@ struct AIAssistantView: View {
                     return
                 }
             } catch {}
-            // Graceful offline fallback if server is unreachable
             let fallback = OfflineFinanceQA.answer(question: question, allExpenses: allExpenses, monthlyBudget: monthlyBudget, currency: currency)
             await MainActor.run {
+                inputText = ""
                 messages.append(ChatMessage(isUser: false, text: fallback))
                 isLoading = false
             }
