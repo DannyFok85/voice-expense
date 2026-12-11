@@ -28,14 +28,45 @@ struct RecordExpenseIntent: AppIntent {
     var utterance: String
 
     @MainActor
-    func perform() async throws -> some IntentResult & ProvidesDialog {
-        let parser = LocalExpenseParser()
-        let items = parser.parseMultiple(utterance)
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         let context = ExpenseStore.sharedContainer.mainContext
         let currency = UserDefaults.standard.string(forKey: "currency") ?? "HK$"
+        let trimmed = utterance.trimmingCharacters(in: .whitespacesAndNewlines)
 
+        guard !trimmed.isEmpty else {
+            let msg = "聽唔清楚，請再講一次。"
+            return .result(value: msg, dialog: IntentDialog("\(msg)"))
+        }
+
+        // 1. All-in-One: Undo command
+        if OfflineFinanceQA.isUndoCommand(trimmed) {
+            var desc = FetchDescriptor<ExpenseItem>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
+            desc.fetchLimit = 1
+            if let latest = try? context.fetch(desc).first {
+                let msg = "已取消上一筆：\(latest.title)（\(currency)\(formatAmt(latest.amount))）。"
+                context.delete(latest)
+                try? context.save()
+                return .result(value: msg, dialog: IntentDialog("\(msg)"))
+            }
+            let msg = "目前沒有可取消的消費紀錄。"
+            return .result(value: msg, dialog: IntentDialog("\(msg)"))
+        }
+
+        // 2. All-in-One: Question / Query command
+        if OfflineFinanceQA.isQuestion(trimmed) {
+            let all = (try? context.fetch(FetchDescriptor<ExpenseItem>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)]))) ?? []
+            let budget = UserDefaults.standard.double(forKey: "monthlyBudget")
+            let activeBudget = budget > 0 ? budget : 5000
+            let reply = OfflineFinanceQA.answer(question: trimmed, allExpenses: all, monthlyBudget: activeBudget, currency: currency)
+            return .result(value: reply, dialog: IntentDialog("\(reply)"))
+        }
+
+        // 3. Default: Expense / Income logging
+        let parser = LocalExpenseParser()
+        let items = parser.parseMultiple(trimmed)
         guard !items.isEmpty else {
-            return .result(dialog: IntentDialog("聽唔清楚，請再講一次。"))
+            let msg = "聽唔清楚，請再講一次。"
+            return .result(value: msg, dialog: IntentDialog("\(msg)"))
         }
 
         for parsed in items {
@@ -59,12 +90,15 @@ struct RecordExpenseIntent: AppIntent {
             let amt = formatAmt(first.amount)
             if first.amount > 0 {
                 let tagNote = first.tag != "個人" ? " #\(first.tag)" : ""
-                return .result(dialog: IntentDialog("已記錄：\(first.title)，\(currency)\(amt)（\(first.category)\(tagNote)）"))
+                let msg = "已記錄：\(first.title)，\(currency)\(amt)（\(first.category)\(tagNote)）"
+                return .result(value: msg, dialog: IntentDialog("\(msg)"))
             }
-            return .result(dialog: IntentDialog("已記錄：\(first.title)，但未偵測到金額，請稍後補填。"))
+            let msg = "已記錄：\(first.title)，但未偵測到金額，請稍後補填。"
+            return .result(value: msg, dialog: IntentDialog("\(msg)"))
         } else {
             let sum = items.reduce(0) { $0 + $1.amount }
-            return .result(dialog: IntentDialog("已自動拆單記錄 \(items.count) 筆消費，合共 \(currency)\(formatAmt(sum))。"))
+            let msg = "已自動拆單記錄 \(items.count) 筆，合共 \(currency)\(formatAmt(sum))。"
+            return .result(value: msg, dialog: IntentDialog("\(msg)"))
         }
     }
 

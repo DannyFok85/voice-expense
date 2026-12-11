@@ -64,16 +64,16 @@ struct OnboardingView: View {
     }
 
     private var step1ShortcutPage: some View {
-        VStack(spacing: 16) {
-            stepBadge("步驟 1 / 3", title: "在「捷徑」App 放 2 個動作")
-            Text("打開 iPhone「捷徑」→ 右上角「+」→ 依序加入以下兩個動作（順序不可反）：")
+        VStack(spacing: 14) {
+            stepBadge("步驟 1 / 3", title: "只需建 1 個「三合一」捷徑")
+            Text("打開 iPhone「捷徑」→ 點「+」→ 若見到「描述捷徑」請點右上角「編輯」→ 依序加入以下 3 個動作（以後記帳、查帳、取消全部通用！）：")
                 .font(.caption)
                 .foregroundStyle(Color.secondary)
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, 20)
+                .padding(.horizontal, 18)
 
             // Visual Mockup Card
-            VStack(spacing: 10) {
+            VStack(spacing: 8) {
                 HStack {
                     Image(systemName: "mic.fill")
                         .foregroundStyle(Color.white)
@@ -88,12 +88,10 @@ struct OnboardingView: View {
                     }
                     Spacer()
                 }
-                .padding(12)
+                .padding(10)
                 .background(Color.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
 
-                Image(systemName: "arrow.down")
-                    .font(.caption.bold())
-                    .foregroundStyle(Color.blue)
+                Image(systemName: "arrow.down").font(.caption2.bold()).foregroundStyle(Color.blue)
 
                 HStack {
                     Image(systemName: "list.bullet.rectangle.fill")
@@ -103,22 +101,41 @@ struct OnboardingView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("② 記錄消費（語音記帳本）")
                             .font(.subheadline.bold())
-                        Text("消費內容：選擇「聽寫的文字」")
+                        Text("消費內容：選「聽寫的文字」")
                             .font(.caption2)
                             .foregroundStyle(Color.blue)
                     }
                     Spacer()
                 }
-                .padding(12)
+                .padding(10)
+                .background(Color.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
+
+                Image(systemName: "arrow.down").font(.caption2.bold()).foregroundStyle(Color.blue)
+
+                HStack {
+                    Image(systemName: "speaker.wave.2.fill")
+                        .foregroundStyle(Color.white)
+                        .padding(6)
+                        .background(Color.green, in: RoundedRectangle(cornerRadius: 8))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("③ 朗讀文字（可選，語音回覆）")
+                            .font(.subheadline.bold())
+                        Text("朗讀上一步「記錄消費」的結果")
+                            .font(.caption2)
+                            .foregroundStyle(Color.blue)
+                    }
+                    Spacer()
+                }
+                .padding(10)
                 .background(Color.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
             }
-            .padding()
+            .padding(14)
             .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 18))
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 18)
 
             Spacer()
         }
-        .padding(.top, 18)
+        .padding(.top, 14)
     }
 
     private var step2VocalShortcutPage: some View {
