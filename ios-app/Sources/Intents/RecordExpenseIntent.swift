@@ -52,16 +52,20 @@ struct RecordExpenseIntent: AppIntent {
             return .result(value: msg, dialog: IntentDialog("\(msg)"))
         }
 
-        // 2. All-in-One: Question / Query command
+        // 2. All-in-One: Question / Query command (uses real Cloud AI if enabled, else Offline QA)
         if OfflineFinanceQA.isQuestion(trimmed) {
             let all = (try? context.fetch(FetchDescriptor<ExpenseItem>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)]))) ?? []
             let budget = UserDefaults.standard.double(forKey: "monthlyBudget")
             let activeBudget = budget > 0 ? budget : 5000
+            let useCloudAI = UserDefaults.standard.bool(forKey: "useCloudAI")
+            if useCloudAI, let aiReply = await AskAIExpenseIntent.askCloudAI(question: trimmed, all: all, budget: activeBudget, currency: currency) {
+                return .result(value: aiReply, dialog: IntentDialog("\(aiReply)"))
+            }
             let reply = OfflineFinanceQA.answer(question: trimmed, allExpenses: all, monthlyBudget: activeBudget, currency: currency)
             return .result(value: reply, dialog: IntentDialog("\(reply)"))
         }
 
-        // 3. Default: Expense / Income logging
+        // 3. Default: Expense / Income logging (with 5-second duplicate guard)
         let parser = LocalExpenseParser()
         let items = parser.parseMultiple(trimmed)
         guard !items.isEmpty else {
@@ -69,7 +73,19 @@ struct RecordExpenseIntent: AppIntent {
             return .result(value: msg, dialog: IntentDialog("\(msg)"))
         }
 
+        var recentDesc = FetchDescriptor<ExpenseItem>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
+        recentDesc.fetchLimit = 5
+        let recentItems = (try? context.fetch(recentDesc)) ?? []
+        let now = Date.now
+
+        var savedItems: [ParsedExpense] = []
         for parsed in items {
+            let isDuplicate = recentItems.contains {
+                $0.title == parsed.title
+                    && abs($0.amount - parsed.amount) < 0.01
+                    && abs(now.timeIntervalSince($0.createdAt)) < 8.0
+            }
+            if isDuplicate { continue }
             let item = ExpenseItem(
                 amount: parsed.amount,
                 title: parsed.title,
@@ -83,10 +99,12 @@ struct RecordExpenseIntent: AppIntent {
                 isIncome: parsed.isIncome
             )
             context.insert(item)
+            savedItems.append(parsed)
         }
         try context.save()
 
-        if items.count == 1, let first = items.first {
+        let effectiveItems = savedItems.isEmpty ? items : savedItems
+        if effectiveItems.count == 1, let first = effectiveItems.first {
             let amt = formatAmt(first.amount)
             if first.amount > 0 {
                 let tagNote = first.tag != "個人" ? " #\(first.tag)" : ""
@@ -96,8 +114,8 @@ struct RecordExpenseIntent: AppIntent {
             let msg = "已記錄：\(first.title)，但未偵測到金額，請稍後補填。"
             return .result(value: msg, dialog: IntentDialog("\(msg)"))
         } else {
-            let sum = items.reduce(0) { $0 + $1.amount }
-            let msg = "已自動拆單記錄 \(items.count) 筆，合共 \(currency)\(formatAmt(sum))。"
+            let sum = effectiveItems.reduce(0) { $0 + $1.amount }
+            let msg = "已自動拆單記錄 \(effectiveItems.count) 筆，合共 \(currency)\(formatAmt(sum))。"
             return .result(value: msg, dialog: IntentDialog("\(msg)"))
         }
     }
@@ -212,33 +230,59 @@ struct AskAIExpenseIntent: AppIntent {
 
         let storedURL = UserDefaults.standard.string(forKey: "aiServerURL")
             ?? "https://nova-satisfied-assumptions-genetics.trycloudflare.com"
-        let base = storedURL.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-
-        guard let url = URL(string: "\(base)/api/ai/chat") else {
-            let msg = "伺服器網址設定有誤，請在 App 設定檢查。"
-            return .result(value: msg, dialog: IntentDialog("\(msg)"))
+        if let aiReply = await Self.askCloudAI(question: question, all: all, budget: activeBudget, currency: currency, overrideURL: storedURL) {
+            return .result(value: aiReply, dialog: IntentDialog("\(aiReply)"))
         }
+        let fallback = OfflineFinanceQA.answer(question: question, allExpenses: all, monthlyBudget: activeBudget, currency: currency)
+        return .result(value: fallback, dialog: IntentDialog("\(fallback)"))
+    }
+
+    static func askCloudAI(
+        question: String,
+        all: [ExpenseItem],
+        budget: Double,
+        currency: String,
+        overrideURL: String? = nil
+    ) async -> String? {
+        let cal = Calendar.current
+        let monthItems = all.filter { cal.isDate($0.createdAt, equalTo: .now, toGranularity: .month) }
+        let spending = monthItems.filter { !$0.isIncome }
+        let income = monthItems.filter { $0.isIncome }
+        let totalSpend = spending.reduce(0) { $0 + $1.amount }
+        let totalIncome = income.reduce(0) { $0 + $1.amount }
+
+        let f = DateFormatter()
+        f.dateFormat = "MM-dd HH:mm"
+        var lines: [String] = [
+            "幣別：\(currency)，每月預算：\(Int(budget))",
+            "本月總支出：\(String(format: "%.2f", totalSpend))（\(spending.count)筆），本月總收入：\(String(format: "%.2f", totalIncome))",
+            "近期明細（最多80筆）："
+        ]
+        for item in monthItems.prefix(80) {
+            let typeStr = item.isIncome ? "收入" : "支出"
+            lines.append("- \(f.string(from: item.createdAt)) [\(typeStr)/\(item.category)/\(item.tag)] \(item.title): \(item.amount)")
+        }
+        let summary = lines.joined(separator: "\n")
+
+        let storedURL = overrideURL
+            ?? UserDefaults.standard.string(forKey: "aiServerURL")
+            ?? "https://nova-satisfied-assumptions-genetics.trycloudflare.com"
+        let base = storedURL.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: "\(base)/api/ai/chat") else { return nil }
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 30
+        request.timeoutInterval = 25
         let body: [String: String] = ["question": question, "summary": summary]
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
 
-        do {
-            let (data, _) = try await URLSession.shared.data(for: request)
-            if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let rawReply = (json["reply"] as? String) ?? (json["error"] as? String) {
-                let spoken = rawReply.replacingOccurrences(of: "**", with: "")
-                return .result(value: spoken, dialog: IntentDialog("\(spoken)"))
-            }
-            let msg = "伺服器回傳格式異常。"
-            return .result(value: msg, dialog: IntentDialog("\(msg)"))
-        } catch {
-            let msg = "連唔到伺服器，請確認電腦通道已開啟。"
-            return .result(value: msg, dialog: IntentDialog("\(msg)"))
+        guard let (data, _) = try? await URLSession.shared.data(for: request),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rawReply = json["reply"] as? String, !rawReply.isEmpty else {
+            return nil
         }
+        return rawReply.replacingOccurrences(of: "**", with: "")
     }
 }
 

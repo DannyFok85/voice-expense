@@ -13,6 +13,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Run Automated Swift Parser & QA Tests
+        working-directory: ios-app
+        run: |
+          swiftc \
+            Sources/Models/ExpenseItem.swift \
+            Sources/Services/ExpenseParser.swift \
+            Sources/Services/OfflineFinanceQA.swift \
+            Tests/run_tests.swift \
+            -o /tmp/run_tests
+          /tmp/run_tests
+
       - name: Install XcodeGen
         run: brew install xcodegen
 

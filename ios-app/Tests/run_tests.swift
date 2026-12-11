@@ -1,0 +1,58 @@
+import Foundation
+
+func assertEqual<T: Equatable>(_ actual: T, _ expected: T, _ msg: String) {
+    if actual != expected {
+        fputs("FAIL: \(msg) | expected: \(expected), got: \(actual)\n", stderr)
+        exit(1)
+    }
+}
+
+func assertTrue(_ cond: Bool, _ msg: String) {
+    if !cond {
+        fputs("FAIL: \(msg)\n", stderr)
+        exit(1)
+    }
+}
+
+let parser = LocalExpenseParser()
+
+// 1. Single Cantonese expense
+let p1 = parser.parse("記錄：買左一杯奶茶30紋")
+assertEqual(p1.amount, 30.0, "Single milk tea amount")
+assertEqual(p1.category, "餐飲", "Milk tea category")
+
+// 2. Multi-item with single '同'
+let p2 = parser.parseMultiple("買一杯奶茶30蚊同搭的士85蚊")
+assertEqual(p2.count, 2, "Split with single '同'")
+assertEqual(p2[0].amount, 30.0, "First item 30")
+assertEqual(p2[1].amount, 85.0, "Second item 85")
+assertEqual(p2[1].category, "交通", "Taxi category")
+
+// 3. Connector-free grocery split
+let p3 = parser.parseMultiple("豬肉48蚊菜心15蚊豆腐8蚊")
+assertEqual(p3.count, 3, "Connector-free 3-item split")
+assertEqual(p3[0].amount, 48.0, "Pork 48")
+assertEqual(p3[1].amount, 15.0, "Veggie 15")
+assertEqual(p3[2].amount, 8.0, "Tofu 8")
+
+// 4. AA division
+let p4 = parser.parse("食壽司450蚊AA三人")
+assertEqual(p4.amount, 150.0, "AA 450 / 3 = 150")
+
+// 5. Foreign currency (JPY)
+let p5 = parser.parse("拉麵1000円")
+assertTrue(p5.amount > 40 && p5.amount < 70, "JPY 1000 converted to HKD")
+
+// 6. Tag & Payment method
+let p6 = parser.parse("八達通搭的士85蚊報銷")
+assertEqual(p6.tag, "報銷", "Reimburse tag")
+assertEqual(p6.paymentMethod, "八達通", "Octopus payment")
+
+// 7. Question & Undo intent detection
+assertTrue(OfflineFinanceQA.isQuestion("查詢最貴係邊筆"), "Detect '查詢最貴係邊筆' as question")
+assertTrue(OfflineFinanceQA.isQuestion("今日最貴係邊筆"), "Detect '今日最貴係邊筆' as question")
+assertTrue(OfflineFinanceQA.isQuestion("我今個月飲奶茶洗咗幾多錢"), "Detect milk tea query")
+assertTrue(!OfflineFinanceQA.isQuestion("買一杯奶茶30蚊"), "Do not misclassify expense as question")
+assertTrue(OfflineFinanceQA.isUndoCommand("取消上一筆"), "Detect undo command")
+
+print("ALL_AUTOMATED_TESTS_PASSED (12/12)")

@@ -5,7 +5,7 @@ enum OfflineFinanceQA {
     static func isQuestion(_ text: String) -> Bool {
         let q = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let questionMarkers = [
-            "幾多", "幾錢", "多少", "邊類", "最多", "最貴", "分析", "對比", "結餘", "預算", "剩幾多", "仲剩",
+            "查詢", "查询", "幾多", "幾錢", "多少", "邊類", "最多", "最貴", "最平", "最便宜", "分析", "對比", "結餘", "預算", "剩幾多", "仲剩",
             "查帳", "查賬", "平均", "預測", "最近", "有幾多", "洗咗", "洗左", "用咗", "用了", "花了", "總共",
             "合計", "慳錢", "建議", "?", "？"
         ]
@@ -43,7 +43,28 @@ enum OfflineFinanceQA {
         let totalSpend = monthSpend.reduce(0) { $0 + $1.amount }
         let totalIncome = monthIncome.reduce(0) { $0 + $1.amount }
 
-        // 1. Yesterday's spending
+        // 1. Most expensive item (check BEFORE today/yesterday so "今日最貴係邊筆" works!)
+        if q.contains("最貴") || q.contains("最大筆") || (q.contains("最高") && !q.contains("邊類")) {
+            let scope: [ExpenseItem]
+            let scopeName: String
+            if q.contains("今日") || q.contains("今天") {
+                scope = monthSpend.filter { cal.isDateInToday($0.createdAt) }
+                scopeName = "今日"
+            } else if q.contains("尋日") || q.contains("昨天") || q.contains("昨日") {
+                let yday = cal.date(byAdding: .day, value: -1, to: now) ?? now
+                scope = allExpenses.filter { !$0.isIncome && cal.isDate($0.createdAt, inSameDayAs: yday) }
+                scopeName = "尋日"
+            } else {
+                scope = monthSpend
+                scopeName = "今個月"
+            }
+            guard let maxItem = scope.max(by: { $0.amount < $1.amount }) else {
+                return "\(scopeName)暫時未有消費紀錄。"
+            }
+            return "\(scopeName)最貴嗰筆係「\(maxItem.title)」，用咗 \(currency)\(fmt(maxItem.amount))（\(maxItem.category)）。"
+        }
+
+        // 2. Yesterday's spending
         if q.contains("尋日") || q.contains("昨天") || q.contains("昨日") || q.contains("琴日") {
             let yday = cal.date(byAdding: .day, value: -1, to: now) ?? now
             let items = allExpenses.filter { !$0.isIncome && cal.isDate($0.createdAt, inSameDayAs: yday) }
@@ -53,7 +74,7 @@ enum OfflineFinanceQA {
             return "尋日共消費 \(currency)\(fmt(sum))（\(items.count) 筆），包括：\(list)。"
         }
 
-        // 2. Today's spending
+        // 3. Today's spending
         if q.contains("今日") || q.contains("今天") {
             let todayItems = monthSpend.filter { cal.isDateInToday($0.createdAt) }
             let sum = todayItems.reduce(0) { $0 + $1.amount }
@@ -62,19 +83,11 @@ enum OfflineFinanceQA {
             return "今日共消費 \(currency)\(fmt(sum))（\(todayItems.count) 筆），包括：\(top)。"
         }
 
-        // 3. This week's spending
+        // 4. This week's spending
         if q.contains("星期") || q.contains("本週") || q.contains("本周") {
             let weekItems = allExpenses.filter { !$0.isIncome && cal.isDate($0.createdAt, equalTo: now, toGranularity: .weekOfYear) }
             let sum = weekItems.reduce(0) { $0 + $1.amount }
             return "今個星期共消費 \(currency)\(fmt(sum))（\(weekItems.count) 筆）。"
-        }
-
-        // 4. Most expensive item
-        if q.contains("最貴") || q.contains("最大筆") || q.contains("最高") && !q.contains("邊類") {
-            guard let maxItem = monthSpend.max(by: { $0.amount < $1.amount }) else {
-                return "今個月暫時未有消費紀錄。"
-            }
-            return "今個月最貴嗰筆係「\(maxItem.title)」，用咗 \(currency)\(fmt(maxItem.amount))（\(maxItem.category)）。"
         }
 
         // 5. Recent items
