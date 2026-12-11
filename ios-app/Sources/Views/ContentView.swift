@@ -144,6 +144,7 @@ struct ExpensesHomeView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \ExpenseItem.createdAt, order: .reverse) private var allExpenses: [ExpenseItem]
     @AppStorage("monthlyBudget") private var monthlyBudget: Double = 5000
+    @AppStorage("hourlyWage") private var hourlyWage: Double = 100
     @AppStorage("currency") private var currency: String = "HK$"
     @AppStorage("hideAmounts") private var hideAmounts: Bool = false
 
@@ -283,80 +284,115 @@ struct ExpensesHomeView: View {
         }
     }
 
+    private var dailySafeAllowance: Double {
+        let cal = Calendar.current
+        let daysInMonth = cal.range(of: .day, in: .month, for: selectedMonth)?.count ?? 30
+        let dayOfMonth = cal.isDate(selectedMonth, equalTo: .now, toGranularity: .month)
+            ? max(1, cal.component(.day, from: .now))
+            : daysInMonth
+        let remainingDays = max(1, daysInMonth - dayOfMonth + 1)
+        let spendBeforeToday = max(0, monthExpenseTotal - todayTotal)
+        return max(0, (monthlyBudget - spendBeforeToday) / Double(remainingDays))
+    }
+
+    private var mindfulMessage: String {
+        if todayTotal == 0 {
+            return "今日一蚊都未洗，保持呢份清醒 🌿"
+        }
+        let todayLeft = dailySafeAllowance - todayTotal
+        if todayLeft < 0 {
+            return "今日已超出安全額度，下一筆諗多 3 秒 👀"
+        }
+        let progress = monthlyBudget > 0 ? monthExpenseTotal / monthlyBudget : 0
+        if progress >= 0.85 {
+            return "本月預算就快見底，一齊忍忍手 🛑"
+        } else if progress >= 0.60 {
+            return "仲有空間，但開始要留意非必要消費 🧡"
+        }
+        return "每記一筆都係覺察，仲喺安全線以內 ✨"
+    }
+
     @ViewBuilder
     private var summarySection: some View {
         let progress = monthlyBudget > 0 ? min(1.0, monthExpenseTotal / monthlyBudget) : 0
         let remain = monthlyBudget - monthExpenseTotal
-        let barColor: Color = remain < 0 ? .red : (progress >= 0.8 ? .orange : .cyan)
+        let todayLeft = dailySafeAllowance - todayTotal
+        let isOver = progress >= 0.85 || remain < 0
+        let isWarn = !isOver && progress >= 0.60
+
+        let bgColors: [Color] = isOver
+            ? [Color(red: 0.30, green: 0.10, blue: 0.14), Color(red: 0.18, green: 0.06, blue: 0.09)]
+            : (isWarn
+                ? [Color(red: 0.28, green: 0.18, blue: 0.07), Color(red: 0.17, green: 0.11, blue: 0.05)]
+                : [Color(red: 0.08, green: 0.16, blue: 0.26), Color(red: 0.05, green: 0.10, blue: 0.18)])
+        let ringColors: [Color] = isOver ? [.red, .pink] : (isWarn ? [.orange, .yellow] : [.mint, .cyan])
+
         Section {
             VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 16) {
+                    // Apple Fitness-style Budget Energy Ring
+                    ZStack {
+                        Circle()
+                            .stroke(Color.white.opacity(0.14), lineWidth: 10)
+                        Circle()
+                            .trim(from: 0, to: CGFloat(max(0.03, 1.0 - progress)))
+                            .stroke(
+                                AngularGradient(colors: ringColors, center: .center),
+                                style: StrokeStyle(lineWidth: 10, lineCap: .round)
+                            )
+                            .rotationEffect(.degrees(-90))
+                            .animation(.easeOut(duration: 0.5), value: progress)
+
+                        VStack(spacing: 1) {
+                            Text("\(Int(max(0, (1.0 - progress) * 100)))%")
+                                .font(.system(size: 16, weight: .bold, design: .rounded))
+                                .foregroundStyle(Color.white)
+                            Text("剩餘")
+                                .font(.system(size: 9))
+                                .foregroundStyle(Color.white.opacity(0.7))
+                        }
+                    }
+                    .frame(width: 72, height: 72)
+
+                    VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 6) {
-                            Text("\(monthTitle)總支出")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(Color.white.opacity(0.75))
+                            Text(todayTotal == 0 ? "🌿 今日零消費" : "今日安全額度")
+                                .font(.caption.bold())
+                                .foregroundStyle(todayTotal == 0 ? Color.mint : Color.white.opacity(0.8))
                             if streakDays > 0 {
-                                Text("🔥 連續 \(streakDays) 天")
+                                Text("🔥 \(streakDays)天")
                                     .font(.caption2.bold())
-                                    .padding(.horizontal, 7)
+                                    .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
                                     .background(Color.orange.opacity(0.28), in: Capsule())
                                     .foregroundStyle(Color.orange)
                             }
                         }
-                        Text(formatMoney(monthExpenseTotal))
-                            .font(.system(size: 36, weight: .heavy, design: .rounded))
-                            .foregroundStyle(Color.white)
-                    }
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text("今日支出")
+
+                        Text(todayLeft >= 0 ? formatMoney(todayLeft) : "超支 \(formatMoney(abs(todayLeft)))")
+                            .font(.system(size: 30, weight: .heavy, design: .rounded))
+                            .foregroundStyle(todayLeft >= 0 ? Color.white : Color.red)
+
+                        Text("\(monthTitle)已花 \(formatMoney(monthExpenseTotal)) / \(formatMoney(monthlyBudget))")
                             .font(.caption2)
-                            .foregroundStyle(Color.white.opacity(0.7))
-                        Text(formatMoney(todayTotal))
-                            .font(.subheadline.bold())
-                            .foregroundStyle(Color.cyan)
+                            .foregroundStyle(Color.white.opacity(0.72))
                     }
+                    Spacer(minLength: 0)
+                }
+
+                // Gentle Cantonese Mindful Microcopy
+                Text(mindfulMessage)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Color.white.opacity(0.9))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-                }
-
-                if monthIncomeTotal > 0 {
-                    let net = monthIncomeTotal - monthExpenseTotal
-                    HStack {
-                        Text("收入 \(formatMoney(monthIncomeTotal))")
-                            .foregroundStyle(Color.green)
-                        Spacer()
-                        Text("淨結餘 \(net >= 0 ? "+" : "-")\(formatMoney(abs(net)))")
-                            .foregroundStyle(net >= 0 ? Color.green : Color.red)
-                    }
-                    .font(.caption.bold())
-                }
-
-                VStack(spacing: 6) {
-                    HStack {
-                        Text("預算進度 \(Int(progress * 100))%（\(monthItems.count) 筆）")
-                        Spacer()
-                        Text(remain >= 0 ? "剩餘 \(formatMoney(remain))" : "超支 \(formatMoney(abs(remain)))")
-                            .foregroundStyle(remain >= 0 ? Color.white.opacity(0.85) : Color.red)
-                    }
-                    .font(.caption)
-                    .foregroundStyle(Color.white.opacity(0.75))
-
-                    ProgressView(value: progress)
-                        .tint(barColor)
-                }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
             }
             .padding(18)
             .background(
-                LinearGradient(
-                    colors: [Color(red: 0.11, green: 0.15, blue: 0.28), Color(red: 0.07, green: 0.10, blue: 0.20)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                in: RoundedRectangle(cornerRadius: 20)
+                LinearGradient(colors: bgColors, startPoint: .topLeading, endPoint: .bottomTrailing),
+                in: RoundedRectangle(cornerRadius: 22)
             )
             .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
             .listRowBackground(Color.clear)
@@ -627,6 +663,8 @@ struct EditExpenseSheet: View {
 struct StatsView: View {
     @Query(sort: \ExpenseItem.createdAt, order: .reverse) private var allExpenses: [ExpenseItem]
     @AppStorage("currency") private var currency: String = "HK$"
+    @AppStorage("monthlyBudget") private var monthlyBudget: Double = 5000
+    @AppStorage("hourlyWage") private var hourlyWage: Double = 100
     @Binding var selectedMonth: Date
     @State private var rangeMode: String = "month"
 
@@ -686,6 +724,7 @@ struct StatsView: View {
                 }
 
                 if rangeMode == "month" {
+                    mindfulAwarenessSection
                     monthComparisonSection
                 }
 
@@ -750,6 +789,71 @@ struct StatsView: View {
                 }
             }
             .navigationTitle("消費統計")
+        }
+    }
+
+    @ViewBuilder
+    private var mindfulAwarenessSection: some View {
+        let cal = Calendar.current
+        let daysInMonth = cal.range(of: .day, in: .month, for: selectedMonth)?.count ?? 30
+        let currentDay = cal.isDate(selectedMonth, equalTo: .now, toGranularity: .month)
+            ? cal.component(.day, from: .now)
+            : daysInMonth
+        let dailyLimit = monthlyBudget / Double(max(1, daysInMonth))
+        let spendByDayNum: [Int: Double] = Dictionary(grouping: activeExpenses) {
+            cal.component(.day, from: $0.createdAt)
+        }.mapValues { $0.reduce(0) { $0 + $1.amount } }
+        let noSpendCount = (1...max(1, currentDay)).filter { (spendByDayNum[$0] ?? 0) == 0 }.count
+        let workHours = hourlyWage > 0 ? total / hourlyWage : 0
+
+        Section("消費覺察") {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Label("🌿 零消費日：\(noSpendCount) 天", systemImage: "leaf.fill")
+                        .font(.subheadline.bold())
+                        .foregroundStyle(Color.green)
+                    Spacer()
+                    if hourlyWage > 0 {
+                        Text("⏱️ ≈ \(String(format: "%.1f", workHours)) 小時工時")
+                            .font(.caption.bold())
+                            .foregroundStyle(Color.orange)
+                    }
+                }
+
+                // Compact Monthly Spending Heatmap
+                let columns = Array(repeating: GridItem(.flexible(), spacing: 5), count: 10)
+                LazyVGrid(columns: columns, spacing: 5) {
+                    ForEach(1...daysInMonth, id: \.self) { day in
+                        let spent = spendByDayNum[day] ?? 0
+                        let isFuture = day > currentDay
+                        let dotColor: Color = isFuture
+                            ? Color.secondary.opacity(0.15)
+                            : (spent == 0 ? Color.green.opacity(0.75) : (spent <= dailyLimit ? Color.cyan.opacity(0.75) : Color.red.opacity(0.8)))
+                        Text("\(day)")
+                            .font(.system(size: 10, weight: .semibold, design: .rounded))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 22)
+                            .background(dotColor, in: RoundedRectangle(cornerRadius: 6))
+                            .foregroundStyle(isFuture ? Color.secondary : Color.white)
+                    }
+                }
+
+                HStack(spacing: 12) {
+                    legendDot(.green, "零消費")
+                    legendDot(.cyan, "安全內")
+                    legendDot(.red, "超日額")
+                }
+                .font(.caption2)
+                .foregroundStyle(Color.secondary)
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    private func legendDot(_ color: Color, _ label: String) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(color).frame(width: 7, height: 7)
+            Text(label)
         }
     }
 
@@ -825,6 +929,7 @@ struct SettingsView: View {
     @Query(sort: \ExpenseItem.createdAt, order: .reverse) private var allExpenses: [ExpenseItem]
     @Query(sort: \RecurringExpense.dayOfMonth) private var recurringBills: [RecurringExpense]
     @AppStorage("monthlyBudget") private var monthlyBudget: Double = 5000
+    @AppStorage("hourlyWage") private var hourlyWage: Double = 100
     @AppStorage("currency") private var currency: String = "HK$"
     @AppStorage("hideAmounts") private var hideAmounts: Bool = false
     @AppStorage("appearanceMode") private var appearanceMode: String = "system"
@@ -908,6 +1013,13 @@ struct SettingsView: View {
                         Text("每月預算")
                         Spacer()
                         TextField("5000", value: $monthlyBudget, format: .number)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    HStack {
+                        Text("我的時薪（換算工時用）")
+                        Spacer()
+                        TextField("100", value: $hourlyWage, format: .number)
                             .keyboardType(.numberPad)
                             .multilineTextAlignment(.trailing)
                     }

@@ -108,19 +108,38 @@ struct RecordExpenseIntent: AppIntent {
         try context.save()
 
         let briefReply = (UserDefaults.standard.string(forKey: "voiceReplyStyle") ?? "detailed") == "brief"
+        let budget = UserDefaults.standard.double(forKey: "monthlyBudget")
+        let activeBudget = budget > 0 ? budget : 5000
+        let allNow = (try? context.fetch(FetchDescriptor<ExpenseItem>())) ?? []
+        let cal = Calendar.current
+        let monthSpend = allNow.filter { !$0.isIncome && cal.isDate($0.createdAt, equalTo: .now, toGranularity: .month) }.reduce(0) { $0 + $1.amount }
+        let todaySpend = allNow.filter { !$0.isIncome && cal.isDateInToday($0.createdAt) }.reduce(0) { $0 + $1.amount }
+        let daysInMonth = cal.range(of: .day, in: .month, for: .now)?.count ?? 30
+        let dayOfMonth = max(1, cal.component(.day, from: .now))
+        let remainingDays = max(1, daysInMonth - dayOfMonth + 1)
+        let dailySafe = max(0, (activeBudget - (monthSpend - todaySpend)) / Double(remainingDays))
+        let todayLeft = dailySafe - todaySpend
+        let quotaHint = todayLeft >= 0
+            ? "今日仲有 \(currency)\(formatAmt(todayLeft)) 額度。"
+            : "今日已超出安全額度 \(currency)\(formatAmt(abs(todayLeft)))，下一筆忍忍手！"
+
         let effectiveItems = savedItems.isEmpty ? items : savedItems
         if effectiveItems.count == 1, let first = effectiveItems.first {
             let amt = formatAmt(first.amount)
             if first.amount > 0 {
                 let tagNote = first.tag != "個人" ? " #\(first.tag)" : ""
-                let msg = briefReply ? "記咗 \(currency)\(amt)" : "已記錄：\(first.title)，\(currency)\(amt)（\(first.category)\(tagNote)）"
+                let msg = briefReply
+                    ? "記咗 \(currency)\(amt)，\(quotaHint)"
+                    : "已記錄：\(first.title)，\(currency)\(amt)（\(first.category)\(tagNote)）。\(quotaHint)"
                 return .result(value: msg, dialog: IntentDialog("\(msg)"))
             }
             let msg = "已記錄：\(first.title)，但未偵測到金額，請稍後補填。"
             return .result(value: msg, dialog: IntentDialog("\(msg)"))
         } else {
             let sum = effectiveItems.reduce(0) { $0 + $1.amount }
-            let msg = briefReply ? "記咗 \(effectiveItems.count) 筆，共 \(currency)\(formatAmt(sum))" : "已自動拆單記錄 \(effectiveItems.count) 筆，合共 \(currency)\(formatAmt(sum))。"
+            let msg = briefReply
+                ? "記咗 \(effectiveItems.count) 筆共 \(currency)\(formatAmt(sum))，\(quotaHint)"
+                : "已自動拆單記錄 \(effectiveItems.count) 筆，合共 \(currency)\(formatAmt(sum))。\(quotaHint)"
             return .result(value: msg, dialog: IntentDialog("\(msg)"))
         }
     }
