@@ -120,8 +120,9 @@ class ExpenseHandler(BaseHTTPRequestHandler):
             )
             try:
                 hermes_cmd = str(HERMES_EXE) if HERMES_EXE.is_file() else "hermes"
+                hermes_model = os.environ.get("HERMES_MODEL", "deepseek-flash")
                 proc = subprocess.run(
-                    [hermes_cmd, "-p", HERMES_PROFILE, "chat", "-q", prompt],
+                    [hermes_cmd, "-p", HERMES_PROFILE, "-m", hermes_model, "chat", "-q", prompt],
                     capture_output=True,
                     text=True,
                     encoding="utf-8",
@@ -130,6 +131,14 @@ class ExpenseHandler(BaseHTTPRequestHandler):
                 )
                 raw_out = (proc.stdout or "").strip()
                 clean = ANSI_RE.sub("", raw_out).strip()
+                # Strip Hermes CLI Query echo header and Session/Duration footer
+                if "Resume this session with:" in clean:
+                    clean = clean.split("Resume this session with:", 1)[0].strip()
+                if "Query:" in clean:
+                    parts = clean.split("請直接用簡潔親切的廣東話／繁體中文回答，適合手機閱讀。", 1)
+                    if len(parts) == 2:
+                        clean = parts[1].strip()
+                clean = clean.strip("─_-\n\r ")
                 if not clean:
                     err = ANSI_RE.sub("", (proc.stderr or "")).strip()
                     self.send_json({"ok": False, "error": err or "Hermes 沒有回傳內容"}, 502)
@@ -217,8 +226,9 @@ class ExpenseHandler(BaseHTTPRequestHandler):
             )
             try:
                 hermes_cmd = str(HERMES_EXE) if HERMES_EXE.is_file() else "hermes"
+                hermes_model = os.environ.get("HERMES_MODEL", "deepseek-flash")
                 proc = subprocess.run(
-                    [hermes_cmd, "-p", HERMES_PROFILE, "chat", "-q", prompt],
+                    [hermes_cmd, "-p", HERMES_PROFILE, "-m", hermes_model, "chat", "-q", prompt],
                     capture_output=True,
                     text=True,
                     encoding="utf-8",
@@ -227,6 +237,14 @@ class ExpenseHandler(BaseHTTPRequestHandler):
                 )
                 raw_out = (proc.stdout or "").strip()
                 clean = ANSI_RE.sub("", raw_out).strip()
+                # Strip Hermes CLI Query echo header and Session/Duration footer
+                if "Resume this session with:" in clean:
+                    clean = clean.split("Resume this session with:", 1)[0].strip()
+                if "Query:" in clean:
+                    parts = clean.split("請直接用簡潔親切的廣東話／繁體中文回答，適合手機閱讀。", 1)
+                    if len(parts) == 2:
+                        clean = parts[1].strip()
+                clean = clean.strip("─_-\n\r ")
                 if not clean:
                     err = ANSI_RE.sub("", (proc.stderr or "")).strip()
                     self.send_json({"ok": False, "error": err or "Hermes 沒有回傳內容"}, 502)

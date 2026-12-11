@@ -1,3 +1,5 @@
+import AVFoundation
+import Speech
 import SwiftData
 import SwiftUI
 
@@ -7,14 +9,103 @@ struct ChatMessage: Identifiable {
     let text: String
 }
 
+@MainActor
+final class VoiceInputManager: ObservableObject {
+    @Published var isRecording = false
+    @Published var transcript = ""
+
+    private let audioEngine = AVAudioEngine()
+    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
+    private var recognitionTask: SFSpeechRecognitionTask?
+    private let speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-HK"))
+
+    func toggleRecording(onFinal: @escaping (String) -> Void) {
+        if isRecording {
+            stopRecording(onFinal: onFinal)
+        } else {
+            startRecording()
+        }
+    }
+
+    func startRecording() {
+        SFSpeechRecognizer.requestAuthorization { [weak self] status in
+            guard status == .authorized else { return }
+            DispatchQueue.main.async {
+                self?.beginSession()
+            }
+        }
+    }
+
+    private func beginSession() {
+        stopAudioOnly()
+        transcript = ""
+
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.record, mode: .measurement, options: .duckOthers)
+        try? session.setActive(true, options: .notifyOthersOnDeactivation)
+
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.shouldReportPartialResults = true
+        self.recognitionRequest = request
+
+        let inputNode = audioEngine.inputNode
+        let format = inputNode.outputFormat(forBus: 0)
+        inputNode.removeTap(onBus: 0)
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+            request.append(buffer)
+        }
+
+        audioEngine.prepare()
+        try? audioEngine.start()
+        isRecording = true
+
+        recognitionTask = speechRecognizer?.recognitionTask(with: request) { [weak self] result, error in
+            guard let self else { return }
+            if let result {
+                Task { @MainActor in
+                    self.transcript = result.bestTranscription.formattedString
+                }
+            }
+            if error != nil {
+                Task { @MainActor in
+                    self.stopAudioOnly()
+                }
+            }
+        }
+    }
+
+    func stopRecording(onFinal: @escaping (String) -> Void) {
+        let finalText = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        stopAudioOnly()
+        if !finalText.isEmpty {
+            onFinal(finalText)
+        }
+    }
+
+    private func stopAudioOnly() {
+        if audioEngine.isRunning {
+            audioEngine.stop()
+            audioEngine.inputNode.removeTap(onBus: 0)
+        }
+        recognitionRequest?.endAudio()
+        recognitionRequest = nil
+        recognitionTask?.cancel()
+        recognitionTask = nil
+        isRecording = false
+    }
+}
+
 struct AIAssistantView: View {
     @Query(sort: \ExpenseItem.createdAt, order: .reverse) private var allExpenses: [ExpenseItem]
     @AppStorage("monthlyBudget") private var monthlyBudget: Double = 5000
     @AppStorage("currency") private var currency: String = "HK$"
     @AppStorage("aiServerURL") private var aiServerURL: String = "https://nova-satisfied-assumptions-genetics.trycloudflare.com"
 
+    @StateObject private var voice = VoiceInputManager()
+    @FocusState private var isInputFocused: Bool
+
     @State private var messages: [ChatMessage] = [
-        ChatMessage(isUser: false, text: "你好！我係你嘅 Hermes 私人財務助手。直接問我任何關於你消費紀錄嘅問題啦～")
+        ChatMessage(isUser: false, text: "你好！我係你嘅 Hermes 私人財務助手。直接打字或者按下面麥克風講廣東話問我啦～")
     ]
     @State private var inputText: String = ""
     @State private var isLoading: Bool = false
@@ -60,6 +151,7 @@ struct AIAssistantView: View {
                         }
                         .padding()
                     }
+                    .onTapGesture { isInputFocused = false }
                     .onChange(of: messages.count) { _, _ in
                         if let last = messages.last {
                             withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
@@ -89,8 +181,22 @@ struct AIAssistantView: View {
                 Divider()
 
                 HStack(spacing: 8) {
-                    TextField("問 Hermes 財務助手...", text: $inputText)
+                    // Tap to speak / tap again to send
+                    Button {
+                        isInputFocused = false
+                        voice.toggleRecording { spoken in
+                            sendQuestion(spoken)
+                        }
+                    } label: {
+                        Image(systemName: voice.isRecording ? "stop.circle.fill" : "mic.circle.fill")
+                            .font(.title2)
+                            .foregroundStyle(voice.isRecording ? Color.red : Color.blue)
+                    }
+                    .disabled(isLoading)
+
+                    TextField(voice.isRecording ? "正在聽你講（再點停止發送）..." : "問 Hermes 財務助手...", text: $inputText)
                         .textFieldStyle(.roundedBorder)
+                        .focused($isInputFocused)
                         .submitLabel(.send)
                         .onSubmit {
                             let q = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -110,6 +216,11 @@ struct AIAssistantView: View {
                 .padding(.vertical, 10)
             }
             .navigationTitle("Hermes AI 助手")
+            .onChange(of: voice.transcript) { _, newText in
+                if voice.isRecording && !newText.isEmpty {
+                    inputText = newText
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("清除") {
@@ -147,6 +258,7 @@ struct AIAssistantView: View {
     }
 
     private func sendQuestion(_ question: String) {
+        isInputFocused = false
         inputText = ""
         messages.append(ChatMessage(isUser: true, text: question))
         isLoading = true
@@ -173,6 +285,7 @@ struct AIAssistantView: View {
                 if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                     let reply = (json["reply"] as? String) ?? (json["error"] as? String) ?? "收到空回覆"
                     await MainActor.run {
+                        inputText = ""
                         messages.append(ChatMessage(isUser: false, text: reply))
                         isLoading = false
                     }

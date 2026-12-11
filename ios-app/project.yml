@@ -17,6 +17,8 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: "語音記帳本"
         INFOPLIST_KEY_NSFaceIDUsageDescription: "使用 Face ID 保護您的消費紀錄隱私"
         INFOPLIST_KEY_NSCameraUsageDescription: "使用相機拍攝收據以離線辨識消費金額"
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "使用麥克風直接用語音向 AI 財務助手發問"
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "將您的廣東話語音轉換為文字以詢問 AI 財務助手"
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait"
