@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="記帳本" />
+  <meta name="theme-color" content="#0b0d12" />
+  <title>語音記帳本</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="top-bar">
+      <div>
+        <h1 id="page-title">記帳本</h1>
+        <p class="subtitle" id="current-month-label"></p>
+      </div>
+      <div class="month-picker">
+        <button class="icon-btn" id="prev-month" aria-label="上個月">‹</button>
+        <button class="icon-btn" id="next-month" aria-label="下個月">›</button>
+      </div>
+    </header>
+
+    <!-- TAB 1: Home / Expenses -->
+    <main class="tab-view active" id="tab-home">
+      <section class="summary-card">
+        <div class="summary-row">
+          <div>
+            <span class="label">本月總消費</span>
+            <div class="big-amount" id="month-total">HK$0</div>
+          </div>
+          <div class="today-pill">
+            <span class="label">今日</span>
+            <strong id="today-total">HK$0</strong>
+          </div>
+        </div>
+        <div class="budget-bar-wrap">
+          <div class="budget-meta">
+            <span id="budget-text">預算進度 0%</span>
+            <span id="budget-remain">剩餘 HK$5,000</span>
+          </div>
+          <div class="budget-track">
+            <div class="budget-fill" id="budget-fill" style="width: 0%"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Quick Voice / Text Test Bar -->
+      <section class="quick-input-card">
+        <form id="quick-voice-form" class="quick-form">
+          <input
+            type="text"
+            id="quick-voice-input"
+            placeholder="試下輸入：買左一杯奶茶30紋"
+            autocomplete="off"
+          />
+          <button type="submit" class="primary-btn">記錄</button>
+        </form>
+      </section>
+
+      <!-- Filter Chips -->
+      <section class="filter-row" id="category-filters"></section>
+
+      <!-- Expense List -->
+      <section class="expense-list" id="expense-list">
+        <div class="empty-state">載入中...</div>
+      </section>
+    </main>
+
+    <!-- TAB 2: Stats -->
+    <main class="tab-view" id="tab-stats">
+      <section class="card">
+        <h2 class="card-title">分類佔比</h2>
+        <div id="category-chart" class="bar-list"></div>
+      </section>
+      <section class="card">
+        <h2 class="card-title">本月每日消費</h2>
+        <div id="daily-chart" class="daily-chart"></div>
+      </section>
+    </main>
+
+    <!-- TAB 3: AI Assistant (Phase 2 Preview) -->
+    <main class="tab-view" id="tab-ai">
+      <section class="card ai-card">
+        <div class="ai-badge">Phase 2 即將連通</div>
+        <h2>伺服器 AI 財務助手</h2>
+        <p class="muted">
+          後期連通你這台伺服器的 AI 後，你可以直接在這裡用廣東話問任何帳務問題，AI 亦會自動幫語音紀錄做更精準的分類同拆單。
+        </p>
+        <div class="ai-examples">
+          <div class="ai-chip">「我今個月飲奶茶洗咗幾多錢？」</div>
+          <div class="ai-chip">「幫我分析今個月邊類洗得最多」</div>
+          <div class="ai-chip">「上星期五食飯同搭車總共幾錢？」</div>
+        </div>
+      </section>
+    </main>
+
+    <!-- TAB 4: Settings -->
+    <main class="tab-view" id="tab-settings">
+      <section class="card">
+        <h2 class="card-title">Siri 捷徑連線設定</h2>
+        <p class="muted small">在 iPhone「捷徑」App 使用以下 API 網址，即可鎖屏用語音記帳：</p>
+        <div class="copy-box">
+          <code id="siri-url">載入中...</code>
+          <button class="secondary-btn" id="copy-siri-url">複製</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">偏好設定</h2>
+        <form id="settings-form" class="stack-form">
+          <label>
+            <span>每月預算</span>
+            <input type="number" id="setting-budget" step="100" min="0" />
+          </label>
+          <label>
+            <span>幣別符號</span>
+            <select id="setting-currency">
+              <option value="HK$">HK$ (港幣)</option>
+              <option value="NT$">NT$ (台幣)</option>
+              <option value="¥">¥ (人民幣)</option>
+              <option value="$">$ (通用)</option>
+            </select>
+          </label>
+          <button type="submit" class="primary-btn full">儲存設定</button>
+        </form>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">資料管理</h2>
+        <button class="secondary-btn full" id="export-csv-btn">匯出本月 CSV 報表</button>
+      </section>
+    </main>
+
+    <!-- Bottom iOS Tab Bar -->
+    <nav class="tab-bar">
+      <button class="tab-btn active" data-tab="home">
+        <span class="tab-icon">🧾</span>
+        <span>明細</span>
+      </button>
+      <button class="tab-btn" data-tab="stats">
+        <span class="tab-icon">📊</span>
+        <span>統計</span>
+      </button>
+      <button class="tab-btn" data-tab="ai">
+        <span class="tab-icon">✨</span>
+        <span>AI 助手</span>
+      </button>
+      <button class="tab-btn" data-tab="settings">
+        <span class="tab-icon">⚙️</span>
+        <span>設定</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Edit Modal -->
+  <div class="modal-backdrop hidden" id="edit-modal">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3>編輯消費</h3>
+        <button class="icon-btn" id="close-modal">✕</button>
+      </div>
+      <form id="edit-form" class="stack-form">
+        <input type="hidden" id="edit-id" />
+        <label>
+          <span>項目名稱</span>
+          <input type="text" id="edit-title" required />
+        </label>
+        <label>
+          <span>金額</span>
+          <input type="number" id="edit-amount" step="0.01" required />
+        </label>
+        <label>
+          <span>分類</span>
+          <select id="edit-category">
+            <option value="餐飲">🍜 餐飲</option>
+            <option value="交通">🚇 交通</option>
+            <option value="購物">🛍️ 購物</option>
+            <option value="日用品">🧴 日用品</option>
+            <option value="娛樂">🎬 娛樂</option>
+            <option value="醫療">💊 醫療</option>
+            <option value="居住">🏠 居住</option>
+            <option value="其他">📦 其他</option>
+          </select>
+        </label>
+        <label>
+          <span>備註</span>
+          <input type="text" id="edit-notes" placeholder="選填" />
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="danger-btn" id="delete-expense-btn">刪除</button>
+          <button type="submit" class="primary-btn">儲存修改</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+expenses.db
+tunnel.log
+cloudflared.exe
+ios-app/VoiceExpense.xcodeproj/
+ios-app/build/
+ios-app/Payload/
+ios-app/*.ipa

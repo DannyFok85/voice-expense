@@ -1,0 +1,18 @@
+{
+  "name": "語音記帳本",
+  "short_name": "記帳本",
+  "description": "Siri 鎖屏語音花費紀錄器",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b0d12",
+  "theme_color": "#0b0d12",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
