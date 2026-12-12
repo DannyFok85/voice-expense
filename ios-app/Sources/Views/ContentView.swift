@@ -4,6 +4,25 @@ import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum Journal {
+    static let wine = Color(red: 0.45, green: 0.08, blue: 0.14)
+    static let paper = Color(uiColor: UIColor { t in
+        t.userInterfaceStyle == .dark ? UIColor(red: 0.15, green: 0.10, blue: 0.09, alpha: 1) : UIColor(red: 0.97, green: 0.88, blue: 0.74, alpha: 1)
+    })
+    static let accent = Color(uiColor: UIColor { t in
+        t.userInterfaceStyle == .dark ? UIColor(red: 1, green: 0.65, blue: 0.55, alpha: 1) : UIColor(red: 0.45, green: 0.08, blue: 0.14, alpha: 1)
+    })
+}
+
+extension View {
+    func journalPage() -> some View {
+        self.scrollContentBackground(.hidden).background(Journal.paper)
+            .toolbarBackground(Journal.wine, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+    }
+}
+
 struct ContentView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var scenePhase
@@ -14,6 +33,7 @@ struct ContentView: View {
     @AppStorage("hasSeenOnboarding") private var hasSeenOnboarding: Bool = false
 
     @State private var selectedMonth: Date = .now
+    @State private var lastToday = Date.now
     @State private var isUnlocked: Bool = false
     @State private var showOnboarding: Bool = false
 
@@ -54,6 +74,7 @@ struct ContentView: View {
                 lockOverlay
             }
         }
+        .tint(Journal.accent)
         .preferredColorScheme(colorScheme)
         .onAppear {
             applyDueRecurringBills()
@@ -67,7 +88,9 @@ struct ContentView: View {
         .sheet(isPresented: $showOnboarding) {
             OnboardingView()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in refreshDay() }
         .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active { refreshDay() }
             if newPhase == .background && requireFaceID {
                 isUnlocked = false
             } else if newPhase == .active && requireFaceID && !isUnlocked {
@@ -76,11 +99,16 @@ struct ContentView: View {
         }
     }
 
+    private func refreshDay() {
+        if Calendar.current.isDate(selectedMonth, inSameDayAs: lastToday) { selectedMonth = .now }
+        lastToday = .now
+    }
+
     private var lockOverlay: some View {
         VStack(spacing: 18) {
             Image(systemName: "lock.shield.fill")
                 .font(.system(size: 48))
-                .foregroundStyle(Color.blue)
+                .foregroundStyle(Journal.accent)
             Text("語音記帳本已鎖定")
                 .font(.title3.bold())
             Text("語音記帳仍可隨時背景運作")
@@ -164,7 +192,7 @@ struct ExpensesHomeView: View {
     }
 
     private var filteredExpenses: [ExpenseItem] {
-        monthItems.filter { item in
+        dayItems.filter { item in
             let catOK = selectedCategory == "全部" || item.category == selectedCategory
             let tagOK = selectedTag == "全部" || item.tag == selectedTag
             let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -226,8 +254,9 @@ struct ExpensesHomeView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 104)
             }
-            .background(Color(.systemGroupedBackground))
-            .navigationTitle("語音記帳本")
+            .background(Journal.paper)
+            .journalPage()
+            .navigationTitle("消費手帳")
             .searchable(text: $searchText, prompt: "搜尋消費項目或備註")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -280,10 +309,10 @@ struct ExpensesHomeView: View {
                         .foregroundStyle(Color.white)
                         .frame(width: 58, height: 58)
                         .background(
-                            (quickVoice.isRecording ? Color.red : Color.blue).gradient,
+                            (quickVoice.isRecording ? Color.red : Journal.accent).gradient,
                             in: Circle()
                         )
-                        .shadow(color: (quickVoice.isRecording ? Color.red : Color.blue).opacity(0.42), radius: 12, y: 5)
+                        .shadow(color: (quickVoice.isRecording ? Color.red : Journal.accent).opacity(0.42), radius: 12, y: 5)
                 }
                 .padding(.trailing, 20)
                 .padding(.bottom, 18)
@@ -329,6 +358,7 @@ struct ExpensesHomeView: View {
                 Spacer()
             }
             .padding(20)
+            .journalPage()
             .navigationTitle("快速記帳")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -350,7 +380,7 @@ struct ExpensesHomeView: View {
             HStack {
                 Text(label).font(.subheadline.weight(.medium))
                 Spacer()
-                Text("\(currency)\(Int(amount))").font(.subheadline.bold()).foregroundStyle(Color.blue)
+                Text("\(currency)\(Int(amount))").font(.subheadline.bold()).foregroundStyle(Journal.accent)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 14)
@@ -359,85 +389,54 @@ struct ExpensesHomeView: View {
         .buttonStyle(.plain)
     }
 
+    private var dayItems: [ExpenseItem] {
+        monthItems.filter { Calendar.current.isDate($0.createdAt, inSameDayAs: selectedMonth) }
+    }
+
+    private var dayLabel: String {
+        if Calendar.current.isDateInToday(selectedMonth) { return "今日" }
+        if Calendar.current.isDateInYesterday(selectedMonth) { return "昨日" }
+        return selectedMonth.formatted(.dateTime.locale(Locale(identifier: "zh_HK")).month().day())
+    }
+
+    private var weekDays: [Date] {
+        let cal = Calendar.current
+        let offset = (cal.component(.weekday, from: selectedMonth) + 5) % 7
+        return (0..<7).compactMap { cal.date(byAdding: .day, value: $0 - offset, to: selectedMonth) }
+    }
+
     private var heroBudgetCard: some View {
-        let progress = monthlyBudget > 0 ? min(1.0, monthExpenseTotal / monthlyBudget) : 0
-        let remain = monthlyBudget - monthExpenseTotal
-        let todayLeft = (dailySafeAllowance - todayTotal).rounded()
-        let isOver = progress >= 0.85 || remain < 0
-        let isWarn = !isOver && progress >= 0.60
-
-        let bgColors: [Color] = isOver
-            ? [Color(red: 0.32, green: 0.10, blue: 0.15), Color(red: 0.18, green: 0.06, blue: 0.09)]
-            : (isWarn
-                ? [Color(red: 0.30, green: 0.19, blue: 0.07), Color(red: 0.18, green: 0.11, blue: 0.05)]
-                : [Color(red: 0.08, green: 0.16, blue: 0.27), Color(red: 0.05, green: 0.10, blue: 0.18)])
-        let ringColors: [Color] = isOver ? [.red, .pink] : (isWarn ? [.orange, .yellow] : [.mint, .cyan])
-
-        return VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 18) {
-                ZStack {
-                    Circle()
-                        .stroke(Color.white.opacity(0.14), lineWidth: 10)
-                    Circle()
-                        .trim(from: 0, to: CGFloat(max(0.03, 1.0 - progress)))
-                        .stroke(
-                            AngularGradient(colors: ringColors, center: .center),
-                            style: StrokeStyle(lineWidth: 10, lineCap: .round)
-                        )
-                        .rotationEffect(.degrees(-90))
-                        .animation(.easeOut(duration: 0.5), value: progress)
-
-                    VStack(spacing: 1) {
-                        Text("\(Int(max(0, (1.0 - progress) * 100)))%")
-                            .font(.system(size: 17, weight: .bold, design: .rounded))
-                            .foregroundStyle(Color.white)
-                        Text("剩餘")
-                            .font(.system(size: 9))
-                            .foregroundStyle(Color.white.opacity(0.7))
-                    }
-                }
-                .frame(width: 76, height: 76)
-
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 6) {
-                        Text(todayTotal == 0 ? "今日零消費" : "今日安全額度")
-                            .font(.caption.bold())
-                            .foregroundStyle(todayTotal == 0 ? Color.mint : Color.white.opacity(0.78))
-                        if streakDays > 0 {
-                            Text("🔥 \(streakDays)天")
-                                .font(.caption2.bold())
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.orange.opacity(0.28), in: Capsule())
-                                .foregroundStyle(Color.orange)
-                        }
-                    }
-
-                    Text(todayLeft >= 0 ? formatMoney(todayLeft) : "超支 \(formatMoney(abs(todayLeft)))")
-                        .font(.system(size: 34, weight: .heavy, design: .rounded))
-                        .foregroundStyle(todayLeft >= 0 ? Color.white : Color.red)
-
-                    Text("\(monthTitle)已花 \(formatMoney(monthExpenseTotal)) · 預算 \(formatMoney(monthlyBudget))")
-                        .font(.caption2)
-                        .foregroundStyle(Color.white.opacity(0.7))
-                }
-                Spacer(minLength: 0)
+        let total = dayItems.filter { !$0.isIncome }.reduce(0) { $0 + $1.amount }
+        return VStack(spacing: 14) {
+            HStack {
+                DatePicker("選擇日期", selection: $selectedMonth, displayedComponents: .date)
+                    .labelsHidden().environment(\.locale, Locale(identifier: "zh_HK"))
+                Spacer()
+                Button("今日") { selectedMonth = .now }
             }
-
-            Text(mindfulMessage)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(Color.white.opacity(0.92))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+            HStack(spacing: 2) {
+                ForEach(weekDays, id: \.self) { day in
+                    let active = Calendar.current.isDate(day, inSameDayAs: selectedMonth)
+                    Button { selectedMonth = day } label: {
+                        VStack(spacing: 5) {
+                            Text(["日","一","二","三","四","五","六"][Calendar.current.component(.weekday, from: day) - 1]).font(.caption)
+                            Text(String(Calendar.current.component(.day, from: day))).font(.headline)
+                        }.frame(maxWidth: .infinity, minHeight: 50)
+                            .foregroundStyle(active ? Color.white : Color.primary)
+                            .background(active ? Journal.wine : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+                    }.buttonStyle(.plain)
+                }
+            }
+            VStack(spacing: 4) {
+                Text("\(dayLabel)支出").font(.headline)
+                Text(formatMoney(total)).font(.system(.largeTitle, design: .serif).bold())
+                if Calendar.current.isDateInToday(selectedMonth) && monthlyBudget > 0 {
+                    let left = dailySafeAllowance - todayTotal
+                    Text("\(left >= 0 ? "今日餘額" : "今日超額")  \(formatMoney(abs(left)))").font(.subheadline)
+                }
+            }.foregroundStyle(.white).padding(16).frame(maxWidth: .infinity)
+                .background(Journal.wine, in: RoundedRectangle(cornerRadius: 14))
         }
-        .padding(20)
-        .background(
-            LinearGradient(colors: bgColors, startPoint: .topLeading, endPoint: .bottomTrailing),
-            in: RoundedRectangle(cornerRadius: 24)
-        )
-        .shadow(color: Color.black.opacity(0.16), radius: 14, y: 6)
     }
 
     private var compactFilterStrip: some View {
@@ -456,7 +455,7 @@ struct ExpensesHomeView: View {
         let filteredSum = filteredExpenses.filter { !$0.isIncome }.reduce(0) { $0 + $1.amount }
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(searchText.isEmpty && selectedCategory == "全部" ? "\(monthTitle)明細" : "篩選結果（\(filteredExpenses.count) 筆）")
+                Text(searchText.isEmpty && selectedCategory == "全部" ? "\(dayLabel)明細" : "篩選結果（\(filteredExpenses.count) 筆）")
                     .font(.subheadline.bold())
                     .foregroundStyle(Color.secondary)
                 Spacer()
@@ -649,8 +648,8 @@ struct ExpensesHomeView: View {
                 .font(.caption.weight(.medium))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(Color.blue.opacity(0.12), in: Capsule())
-                .foregroundStyle(Color.blue)
+                .background(Journal.accent.opacity(0.12), in: Capsule())
+                .foregroundStyle(Journal.accent)
         }
         .buttonStyle(.plain)
     }
@@ -762,7 +761,7 @@ struct ExpensesHomeView: View {
                 .font(.caption.weight(.medium))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(active ? Color.blue : Color.secondary.opacity(0.15), in: Capsule())
+                .background(active ? Journal.accent : Color.secondary.opacity(0.15), in: Capsule())
                 .foregroundStyle(active ? Color.white : Color.secondary)
         }
         .buttonStyle(.plain)
@@ -938,6 +937,14 @@ struct StatsView: View {
                     .pickerStyle(.segmented)
                 }
 
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("\(rangeTitle)支出").font(.headline)
+                        Text("\(currency)\(total.formatted(.number.precision(.fractionLength(0...2))))")
+                            .font(.system(.largeTitle, design: .serif).bold())
+                    }.foregroundStyle(.white).padding(.vertical, 8)
+                }.listRowBackground(Journal.wine)
+
                 if rangeMode == "month" {
                     mindfulAwarenessSection
                     monthComparisonSection
@@ -1003,6 +1010,7 @@ struct StatsView: View {
                     }
                 }
             }
+            .journalPage()
             .navigationTitle("消費統計")
         }
     }
@@ -1112,8 +1120,8 @@ struct AIAssistantPlaceholderView: View {
                     .font(.caption.bold())
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(Color.blue.opacity(0.2), in: Capsule())
-                    .foregroundStyle(Color.blue)
+                    .background(Journal.accent.opacity(0.2), in: Capsule())
+                    .foregroundStyle(Journal.accent)
 
                 Text("伺服器 AI 財務助手")
                     .font(.title2.bold())
@@ -1309,6 +1317,7 @@ struct SettingsView: View {
                     }
                 }
             }
+            .journalPage()
             .navigationTitle("設定")
             .sheet(isPresented: $showAddBill) {
                 AddRecurringBillSheet()
@@ -1436,7 +1445,8 @@ struct AISettingsDetailView: View {
                 }
             }
         }
-        .navigationTitle("AI 引擎設定")
+        .journalPage()
+            .navigationTitle("AI 引擎設定")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

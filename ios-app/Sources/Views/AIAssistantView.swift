@@ -183,14 +183,14 @@ struct AIAssistantView: View {
                                     .foregroundStyle(Color.white)
                                     .frame(width: 76, height: 76)
                                     .background(
-                                        LinearGradient(colors: [.indigo, .cyan], startPoint: .topLeading, endPoint: .bottomTrailing),
+                                        LinearGradient(colors: [Journal.wine, .brown], startPoint: .topLeading, endPoint: .bottomTrailing),
                                         in: Circle()
                                     )
-                                    .shadow(color: Color.indigo.opacity(0.35), radius: 14, y: 6)
+                                    .shadow(color: Journal.accent.opacity(0.35), radius: 14, y: 6)
                                     .padding(.top, 36)
 
                                 VStack(spacing: 6) {
-                                    Text("你的私人財務顧問")
+                                    Text("翻一翻你嘅消費手帳")
                                         .font(.title3.bold())
                                     Text("講廣東話或者點下面卡片，即刻幫你睇清開支")
                                         .font(.caption)
@@ -209,7 +209,7 @@ struct AIAssistantView: View {
                                                 Spacer()
                                                 Image(systemName: "arrow.up.right")
                                                     .font(.caption.bold())
-                                                    .foregroundStyle(Color.indigo)
+                                                    .foregroundStyle(Journal.accent)
                                             }
                                             .padding(.horizontal, 16)
                                             .padding(.vertical, 14)
@@ -249,7 +249,7 @@ struct AIAssistantView: View {
                             .padding(.vertical, 12)
                         }
                     }
-                    .background(Color(.systemGroupedBackground))
+                    .background(Journal.paper)
                     .onTapGesture { isInputFocused = false }
                     .onChange(of: messages.count) { _, _ in
                         if let last = messages.last {
@@ -268,8 +268,8 @@ struct AIAssistantView: View {
                             .font(.caption.weight(.medium))
                             .padding(.horizontal, 13)
                             .padding(.vertical, 8)
-                            .background(Color.indigo.opacity(0.12), in: Capsule())
-                            .foregroundStyle(Color.indigo)
+                            .background(Journal.accent.opacity(0.12), in: Capsule())
+                            .foregroundStyle(Journal.accent)
                             .disabled(isLoading)
                         }
                     }
@@ -294,7 +294,7 @@ struct AIAssistantView: View {
                             .foregroundStyle(Color.white)
                             .frame(width: 36, height: 36)
                             .background(
-                                (voice.isRecording ? Color.red : Color.indigo).gradient,
+                                (voice.isRecording ? Color.red : Journal.accent).gradient,
                                 in: Circle()
                             )
                     }
@@ -318,7 +318,7 @@ struct AIAssistantView: View {
                             .foregroundStyle(Color.white)
                             .frame(width: 34, height: 34)
                             .background(
-                                (inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isLoading ? Color.gray.opacity(0.4) : Color.blue),
+                                (inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isLoading ? Color.gray.opacity(0.4) : Journal.accent),
                                 in: Circle()
                             )
                     }
@@ -331,7 +331,8 @@ struct AIAssistantView: View {
                 .padding(.vertical, 10)
                 .background(Color(.systemBackground))
             }
-            .navigationTitle("AI 財務顧問")
+            .journalPage()
+            .navigationTitle("手帳助手")
             .navigationBarTitleDisplayMode(.inline)
             .onChange(of: voice.transcript) { _, newText in
                 if voice.isRecording {
@@ -358,7 +359,7 @@ struct AIAssistantView: View {
             .foregroundStyle(Color.white)
             .frame(width: 30, height: 30)
             .background(
-                LinearGradient(colors: [.indigo, .cyan], startPoint: .topLeading, endPoint: .bottomTrailing),
+                LinearGradient(colors: [Journal.wine, .brown], startPoint: .topLeading, endPoint: .bottomTrailing),
                 in: Circle()
             )
     }
