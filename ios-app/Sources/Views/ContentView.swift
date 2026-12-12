@@ -390,7 +390,7 @@ struct ExpensesHomeView: View {
     }
 
     private var dayItems: [ExpenseItem] {
-        monthItems.filter { Calendar.current.isDate($0.createdAt, inSameDayAs: selectedMonth) }
+        allExpenses.entries(on: selectedMonth)
     }
 
     private var dayLabel: String {
@@ -406,7 +406,7 @@ struct ExpensesHomeView: View {
     }
 
     private var heroBudgetCard: some View {
-        let total = dayItems.filter { !$0.isIncome }.reduce(0) { $0 + $1.amount }
+        let total = dayItems.spendingTotal
         return VStack(spacing: 14) {
             HStack {
                 DatePicker("選擇日期", selection: $selectedMonth, displayedComponents: .date)
@@ -480,7 +480,7 @@ struct ExpensesHomeView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 36)
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+                .background(Journal.paper, in: RoundedRectangle(cornerRadius: 20))
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(filteredExpenses.enumerated()), id: \.element.id) { index, item in
@@ -492,7 +492,7 @@ struct ExpensesHomeView: View {
                         }
                     }
                 }
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+                .background(Journal.paper, in: RoundedRectangle(cornerRadius: 20))
                 .shadow(color: Color.black.opacity(0.04), radius: 8, y: 3)
             }
         }
@@ -717,7 +717,7 @@ struct ExpensesHomeView: View {
                         .foregroundStyle(Color.primary)
                         .lineLimit(1)
                     HStack(spacing: 5) {
-                        Text("\(item.isIncome ? "收入" : item.category) · \(item.createdAt.formatted(date: .abbreviated, time: .shortened))")
+                        Text("\(item.isIncome ? "收入" : item.category) · \(item.createdAt.formatted(date: .omitted, time: .shortened))")
                             .font(.caption)
                             .foregroundStyle(Color.secondary)
                         if item.tag != "個人" {
@@ -738,7 +738,7 @@ struct ExpensesHomeView: View {
 
                 Text("\(item.isIncome ? "+" : "-")\(formatMoney(item.amount))")
                     .font(.body.bold())
-                    .foregroundStyle(item.isIncome ? Color.green : Color.primary)
+                    .foregroundStyle(item.isIncome ? Color.green : Journal.accent)
             }
         }
     }

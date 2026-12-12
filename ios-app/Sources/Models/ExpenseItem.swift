@@ -45,6 +45,16 @@ final class ExpenseItem {
     }
 }
 
+extension Array where Element == ExpenseItem {
+    func entries(on day: Date, calendar: Calendar = .current) -> [ExpenseItem] {
+        filter { calendar.isDate($0.createdAt, inSameDayAs: day) }
+    }
+
+    var spendingTotal: Double {
+        reduce(0) { $0 + ($1.isIncome ? 0 : $1.amount) }
+    }
+}
+
 @Model
 final class RecurringExpense {
     var id: UUID

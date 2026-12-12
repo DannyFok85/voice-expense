@@ -68,6 +68,20 @@ struct TestRunner {
         assertTrue(!OfflineFinanceQA.isQuestion("買一杯奶茶30蚊"), "Do not misclassify expense as question")
         assertTrue(OfflineFinanceQA.isUndoCommand("取消上一筆"), "Detect undo command")
 
-        print("ALL_AUTOMATED_TESTS_PASSED (15/15)")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Macau")!
+        let midnight = calendar.date(from: DateComponents(year: 2026, month: 12, day: 12))!
+        let previous = midnight.addingTimeInterval(-1)
+        let entries = [(32, midnight), (43, midnight), (73, previous), (32, previous), (48, previous)].map {
+            ExpenseItem(amount: Double($0.0), title: "Sample", createdAt: $0.1)
+        }
+        let today = entries.entries(on: midnight, calendar: calendar)
+        let yesterday = entries.entries(on: previous, calendar: calendar)
+        assertEqual(today.count, 2, "Two entries on Dec 12")
+        assertEqual(today.spendingTotal, 75, "Dec 12 spending")
+        assertEqual(yesterday.count, 3, "Three entries on Dec 11")
+        assertEqual(yesterday.spendingTotal, 153, "Dec 11 spending")
+        assertEqual(entries.spendingTotal, 228, "Combined spending")
+        print("ALL_AUTOMATED_TESTS_PASSED")
     }
 }
