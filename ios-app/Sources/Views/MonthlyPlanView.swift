@@ -9,7 +9,7 @@ struct MonthlyPlanView: View {
     @AppStorage("planSaving") private var saving = 0.0
     @AppStorage("planRate") private var rate = 0.0
     @AppStorage("planPercentage") private var percentage = false
-    @AppStorage("currency") private var currency = "HK$"
+    @AppStorage("currency") private var currency = LedgerCurrency.generic
     @AppStorage("hideAmounts") private var hidden = false
     @State private var adding = false
     @State private var editing: RecurringExpense?

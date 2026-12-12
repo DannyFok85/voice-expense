@@ -33,7 +33,7 @@ struct JournalIllustration: View {
 
 struct QuickEntryView: View {
     @Environment(\.modelContext) private var context
-    @AppStorage("currency") private var currency = "HK$"
+    @AppStorage("currency") private var currency = LedgerCurrency.generic
     @State private var amount = ""
     @State private var note = ""
     @State private var category = ExpenseCategory.food

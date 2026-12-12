@@ -196,7 +196,7 @@ struct ExpensesHomeView: View {
     @Query(sort: \ExpenseItem.createdAt, order: .reverse) private var allExpenses: [ExpenseItem]
     @AppStorage("monthlyBudget") private var monthlyBudget: Double = 5000
     @AppStorage("hourlyWage") private var hourlyWage: Double = 100
-    @AppStorage("currency") private var currency: String = "HK$"
+    @AppStorage("currency") private var currency: String = LedgerCurrency.generic
     @AppStorage("hideAmounts") private var hideAmounts: Bool = false
 
     @Query private var planBills: [RecurringExpense]
@@ -920,7 +920,7 @@ struct EditExpenseSheet: View {
 
 struct StatsView: View {
     @Query(sort: \ExpenseItem.createdAt, order: .reverse) private var allExpenses: [ExpenseItem]
-    @AppStorage("currency") private var currency: String = "HK$"
+    @AppStorage("currency") private var currency: String = LedgerCurrency.generic
     @AppStorage("monthlyBudget") private var monthlyBudget: Double = 5000
     @AppStorage("hourlyWage") private var hourlyWage: Double = 100
     @Binding var selectedMonth: Date
@@ -1205,7 +1205,7 @@ struct SettingsView: View {
     @Query(sort: \RecurringExpense.dayOfMonth) private var recurringBills: [RecurringExpense]
     @AppStorage("monthlyBudget") private var monthlyBudget: Double = 5000
     @AppStorage("hourlyWage") private var hourlyWage: Double = 100
-    @AppStorage("currency") private var currency: String = "HK$"
+    @AppStorage("currency") private var currency: String = LedgerCurrency.generic
     @AppStorage("hideAmounts") private var hideAmounts: Bool = false
     @AppStorage("appearanceMode") private var appearanceMode: String = "system"
     @AppStorage("requireFaceID") private var requireFaceID: Bool = false
@@ -1300,10 +1300,12 @@ struct SettingsView: View {
                             .multilineTextAlignment(.trailing)
                     }
                     Picker("主幣別", selection: $currency) {
+                        Text("$（通用貨幣）").tag(LedgerCurrency.generic)
+                        Text("MOP（澳門元）").tag("MOP")
+                        Text("USD（美元）").tag("USD")
                         Text("HK$ (港幣)").tag("HK$")
                         Text("NT$ (台幣)").tag("NT$")
                         Text("¥ (人民幣)").tag("¥")
-                        Text("$ (通用)").tag("$")
                     }
                 }
 

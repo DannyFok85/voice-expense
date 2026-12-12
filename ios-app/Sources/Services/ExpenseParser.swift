@@ -18,7 +18,14 @@ protocol ExpenseParserProtocol {
     func parseMultiple(_ rawText: String) -> [ParsedExpense]
 }
 
+enum LedgerCurrency {
+    static let generic = "$"
+    static var selected: String { UserDefaults.standard.string(forKey: "currency") ?? generic }
+}
+
 struct LocalExpenseParser: ExpenseParserProtocol {
+    var currency: String = LedgerCurrency.selected
+
     private static let categoryKeywords: [(String, [String])] = [
         ("餐飲", [
             "奶茶", "咖啡", "茶", "飲", "喝", "食", "吃", "飯", "麵", "粉", "早餐", "午餐", "晚餐", "宵夜", "下午茶",
@@ -70,6 +77,8 @@ struct LocalExpenseParser: ExpenseParserProtocol {
 
     // Approximate offline FX rates to HKD
     private static let foreignCurrencies: [(pattern: String, code: String, rateToHKD: Double)] = [
+        ("澳門元|澳門幣|澳门元|澳门币|mop", "MOP", 1.0 / 1.03),
+        ("港元|港幣|港紙|hkd|hk\\$", "HKD", 1),
         ("人民幣|人仔|rmb|cny|¥", "RMB", 1.08),
         ("日圓|日元|円|jpy", "JPY", 0.052),
         ("台幣|新台幣|twd|nt\\$", "TWD", 0.24),
@@ -166,11 +175,18 @@ struct LocalExpenseParser: ExpenseParserProtocol {
 
         // 0. Check foreign currency first (e.g. 1200円, 180人民幣, 50美金)
         for fx in Self.foreignCurrencies {
-            if let match = firstMatch(in: cleaned, pattern: "(\\d+(?:\\.\\d{1,2})?)\\s*(?:\(fx.pattern))") {
+            let number = "(\\d+(?:\\.\\d{1,2})?)"
+            let suffix = number + "\\s*(?:" + fx.pattern + ")"
+            let prefix = "(?:" + fx.pattern + ")\\s*" + number
+            if let match = firstMatch(in: cleaned, pattern: suffix) ?? firstMatch(in: cleaned, pattern: prefix) {
                 if let orig = Double(match.groups[1]) {
-                    amount = orig * fx.rateToHKD
+                    let baseCode = ["HK$": "HKD", "NT$": "TWD", "¥": "RMB"][currency] ?? currency
+                    let baseRate = Self.foreignCurrencies.first { $0.code == baseCode }?.rateToHKD ?? 1
+                    amount = fx.code == baseCode ? orig : orig * (fx.rateToHKD / baseRate)
                     matchedRange = match.fullRange
-                    noteParts.append("原幣 \(fx.code) \(match.groups[1])")
+                    if fx.code != baseCode && !(currency == LedgerCurrency.generic && fx.code == "HKD") {
+                        noteParts.append("原幣 \(fx.code) \(match.groups[1])")
+                    }
                     break
                 }
             }

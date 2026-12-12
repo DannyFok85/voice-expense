@@ -36,7 +36,7 @@ struct RecordExpenseIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         let context = ExpenseStore.sharedContainer.mainContext
-        let currency = UserDefaults.standard.string(forKey: "currency") ?? "HK$"
+        let currency = LedgerCurrency.selected
         let trimmed = utterance.trimmingCharacters(in: .whitespacesAndNewlines)
 
         guard !trimmed.isEmpty else {
@@ -170,7 +170,7 @@ struct UndoLastExpenseIntent: AppIntent {
         }
         let title = latest.title
         let amount = latest.amount
-        let currency = UserDefaults.standard.string(forKey: "currency") ?? "HK$"
+        let currency = LedgerCurrency.selected
         let amtStr = amount.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(amount)) : String(format: "%.2f", amount)
 
         context.delete(latest)
@@ -195,7 +195,7 @@ struct QueryExpenseIntent: AppIntent {
         let todayTotal = monthItems.filter { cal.isDateInToday($0.createdAt) }.reduce(0) { $0 + $1.amount }
         let monthTotal = monthItems.reduce(0) { $0 + $1.amount }
 
-        let currency = UserDefaults.standard.string(forKey: "currency") ?? "HK$"
+        let currency = LedgerCurrency.selected
         let budget = UserDefaults.standard.double(forKey: "monthlyBudget")
         let activeBudget = ExpenseStore.allocation(context, all)?.ledgerBudget ?? (budget > 0 ? budget : 5000)
         let remain = activeBudget - monthTotal
@@ -234,7 +234,7 @@ struct AskAIExpenseIntent: AppIntent {
         let totalSpend = spending.reduce(0) { $0 + $1.amount }
         let totalIncome = income.reduce(0) { $0 + $1.amount }
 
-        let currency = UserDefaults.standard.string(forKey: "currency") ?? "HK$"
+        let currency = LedgerCurrency.selected
         let budget = UserDefaults.standard.double(forKey: "monthlyBudget")
         let activeBudget = ExpenseStore.allocation(context, all)?.ledgerBudget ?? (budget > 0 ? budget : 5000)
 

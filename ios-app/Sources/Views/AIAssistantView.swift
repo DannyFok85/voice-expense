@@ -133,7 +133,7 @@ struct AIAssistantView: View {
     private var monthlyBudget: Double {
         UserDefaults.standard.bool(forKey: "planEnabled") ? MonthlyAllocation.current(bills: bills, entries: allExpenses).ledgerBudget : manualBudget
     }
-    @AppStorage("currency") private var currency: String = "HK$"
+    @AppStorage("currency") private var currency: String = LedgerCurrency.generic
     @AppStorage("useCloudAI") private var useCloudAI: Bool = false
     @AppStorage("aiServerURL") private var aiServerURL: String = "https://nova-satisfied-assumptions-genetics.trycloudflare.com"
 

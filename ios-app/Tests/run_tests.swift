@@ -17,7 +17,10 @@ struct TestRunner {
     }
 
     static func main() {
-        let parser = LocalExpenseParser()
+        let parser = LocalExpenseParser(currency: LedgerCurrency.generic)
+        assertEqual(LocalExpenseParser(currency: "MOP").parse("早餐30澳門元").amount, 30, "Patacas in local ledger")
+        assertEqual(LocalExpenseParser(currency: "USD").parse("咖啡USD4.50").amount, 4.5, "USD prefix")
+        assertEqual(LocalExpenseParser(currency: "USD").parse("午餐50美元").amount, 50, "USD suffix")
 
         // 1. Single Cantonese expense
         let p1 = parser.parse("記錄：買左一杯奶茶30紋")
