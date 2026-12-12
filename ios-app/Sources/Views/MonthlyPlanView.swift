@@ -35,7 +35,7 @@ struct MonthlyPlanView: View {
                         Text("今日建議上限 \(money(plan.daily))")
                     }
                 }.foregroundStyle(Journal.ink).padding(.vertical, 8)
-            }.listRowBackground(Journal.sun)
+            }.listRowBackground(JournalPaper())
             Section("每月實收") {
                 amountField("到手收入", $income)
             }

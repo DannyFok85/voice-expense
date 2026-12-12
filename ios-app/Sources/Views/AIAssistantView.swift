@@ -187,7 +187,7 @@ struct AIAssistantView: View {
                                     .foregroundStyle(Color.white)
                                     .frame(width: 76, height: 76)
                                     .background(
-                                        LinearGradient(colors: [Journal.leaf, .teal], startPoint: .topLeading, endPoint: .bottomTrailing),
+                                        LinearGradient(colors: [Journal.blue, .cyan], startPoint: .topLeading, endPoint: .bottomTrailing),
                                         in: Circle()
                                     )
                                     .shadow(color: Journal.accent.opacity(0.35), radius: 14, y: 6)
@@ -253,7 +253,7 @@ struct AIAssistantView: View {
                             .padding(.vertical, 12)
                         }
                     }
-                    .background(Journal.paper)
+                    .background(JournalPaper())
                     .onTapGesture { isInputFocused = false }
                     .onChange(of: messages.count) { _, _ in
                         if let last = messages.last {
@@ -263,6 +263,7 @@ struct AIAssistantView: View {
                 }
 
                 // Quick prompt pills
+                if messages.count > 1 {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(quickPrompts, id: \.self) { q in
@@ -282,6 +283,7 @@ struct AIAssistantView: View {
                 }
                 .background(Color(.systemBackground))
 
+                }
                 // Floating Pill Input Bar
                 HStack(spacing: 10) {
                     Button {
@@ -336,7 +338,7 @@ struct AIAssistantView: View {
                 .background(Color(.systemBackground))
             }
             .journalPage()
-            .navigationTitle("手帳助手")
+            .navigationTitle("AI 助手")
             .navigationBarTitleDisplayMode(.inline)
             .onChange(of: voice.transcript) { _, newText in
                 if voice.isRecording {
@@ -363,7 +365,7 @@ struct AIAssistantView: View {
             .foregroundStyle(Color.white)
             .frame(width: 30, height: 30)
             .background(
-                LinearGradient(colors: [Journal.leaf, .teal], startPoint: .topLeading, endPoint: .bottomTrailing),
+                LinearGradient(colors: [Journal.blue, .cyan], startPoint: .topLeading, endPoint: .bottomTrailing),
                 in: Circle()
             )
     }

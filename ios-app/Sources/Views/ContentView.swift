@@ -5,21 +5,38 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum Journal {
-    static let leaf = Color(red: 0.13, green: 0.40, blue: 0.25)
+    static let blue = Color(red: 0.02, green: 0.34, blue: 0.77)
+    static let cloth = ImagePaint(image: Image("bookcloth"), scale: 0.6)
     static let sun = Color(red: 1.00, green: 0.87, blue: 0.43)
-    static let ink = Color(red: 0.13, green: 0.20, blue: 0.14)
+    static let ink = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .white : UIColor(red: 0.04, green: 0.12, blue: 0.35, alpha: 1) })
     static let paper = Color(uiColor: UIColor { t in
         t.userInterfaceStyle == .dark ? UIColor.secondarySystemBackground : UIColor(red: 1, green: 0.99, blue: 0.95, alpha: 1)
     })
     static let accent = Color(uiColor: UIColor { t in
-        t.userInterfaceStyle == .dark ? UIColor.systemMint : UIColor(red: 0.13, green: 0.40, blue: 0.25, alpha: 1)
+        t.userInterfaceStyle == .dark ? UIColor.systemCyan : UIColor(red: 0.02, green: 0.31, blue: 0.69, alpha: 1)
     })
+}
+
+struct JournalPaper: View {
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        ZStack {
+            Journal.paper
+            if scheme != .dark { Rectangle().fill(ImagePaint(image: Image("ivory"), scale: 0.65)) }
+        }.accessibilityHidden(true)
+    }
 }
 
 extension View {
     func journalPage() -> some View {
-        self.scrollContentBackground(.hidden).background(Journal.paper)
-            .toolbarBackground(Journal.sun, for: .navigationBar)
+        self.scrollContentBackground(.hidden).background(JournalPaper().ignoresSafeArea())
+            .fontDesign(.serif)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Image("ribbon").resizable().frame(width: 18, height: 34).accessibilityHidden(true) } }
+            .toolbarBackground(Journal.cloth, for: .tabBar)
+            .toolbarBackground(.visible, for: .tabBar)
+            .toolbarColorScheme(.light, for: .tabBar)
+            .toolbarBackground(Journal.cloth, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.light, for: .navigationBar)
     }
@@ -34,6 +51,7 @@ struct ContentView: View {
     @AppStorage("requireFaceID") private var requireFaceID: Bool = false
     @AppStorage("hasSeenOnboarding") private var hasSeenOnboarding: Bool = false
 
+    @State private var tab = 0
     @State private var selectedMonth: Date = .now
     @State private var lastToday = Date.now
     @State private var isUnlocked: Bool = false
@@ -49,26 +67,30 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
-            TabView {
+            TabView(selection: $tab) {
                 ExpensesHomeView(selectedMonth: $selectedMonth)
                     .tabItem {
-                        Label("明細", systemImage: "list.bullet.rectangle")
-                    }
+                        Label("日誌", systemImage: "book")
+                    }.tag(0)
 
                 StatsView(selectedMonth: $selectedMonth)
                     .tabItem {
                         Label("統計", systemImage: "chart.pie.fill")
-                    }
+                    }.tag(1)
 
                 AIAssistantView()
                     .tabItem {
                         Label("AI 助手", systemImage: "sparkles")
-                    }
+                    }.tag(2)
 
                 SettingsView(selectedMonth: selectedMonth)
                     .tabItem {
                         Label("設定", systemImage: "gearshape.fill")
-                    }
+                    }.tag(3)
+                QuickEntryView {
+                    selectedMonth = .now
+                    tab = 0
+                }.tabItem { Label("快速記帳", systemImage: "plus.circle") }.tag(4)
             }
             .blur(radius: (requireFaceID && !isUnlocked) ? 18 : 0)
 
@@ -272,9 +294,8 @@ struct ExpensesHomeView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 104)
             }
-            .background(Journal.paper)
             .journalPage()
-            .navigationTitle("消費手帳")
+            .navigationTitle("日誌")
             .searchable(text: $searchText, prompt: "搜尋消費項目或備註")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -289,13 +310,6 @@ struct ExpensesHomeView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     HStack(spacing: 10) {
-                        HStack(spacing: 2) {
-                            Button { shiftMonth(-1) } label: { Image(systemName: "chevron.left") }
-                            Text(monthTitle)
-                                .font(.caption.bold())
-                                .foregroundStyle(Color.secondary)
-                            Button { shiftMonth(1) } label: { Image(systemName: "chevron.right") }
-                        }
                         Button { showQuickAddSheet = true } label: {
                             Image(systemName: "plus.circle.fill")
                                 .font(.title3)
@@ -441,12 +455,12 @@ struct ExpensesHomeView: View {
                             Text(String(Calendar.current.component(.day, from: day))).font(.headline)
                         }.frame(maxWidth: .infinity, minHeight: 50)
                             .foregroundStyle(active ? Color.white : Color.primary)
-                            .background(active ? Journal.leaf : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+                            .background(active ? Journal.blue : Color.clear, in: RoundedRectangle(cornerRadius: 9))
                     }.buttonStyle(.plain)
                 }
             }
             VStack(spacing: 4) {
-                Text("\(dayLabel)支出").font(.headline)
+                HStack { Image(systemName: "rays").foregroundStyle(.orange); Text("\(dayLabel)支出").font(.headline); Image(systemName: "rays").foregroundStyle(.orange) }
                 Text(formatMoney(total)).font(.system(.largeTitle, design: .serif).bold())
                 if Calendar.current.isDateInToday(selectedMonth) && planEnabled {
                     Text("今日建議上限  \(formatMoney(allocation.daily))").font(.subheadline)
@@ -456,7 +470,7 @@ struct ExpensesHomeView: View {
                     Text("\(left >= 0 ? "今日餘額" : "今日超額")  \(formatMoney(abs(left)))").font(.subheadline)
                 }
             }.foregroundStyle(Journal.ink).padding(16).frame(maxWidth: .infinity)
-                .background(Journal.sun, in: RoundedRectangle(cornerRadius: 14))
+                .overlay(alignment: .bottom) { Divider() }
         }
     }
 
@@ -501,7 +515,7 @@ struct ExpensesHomeView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 36)
-                .background(Journal.paper, in: RoundedRectangle(cornerRadius: 20))
+                .background(JournalPaper())
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(filteredExpenses.enumerated()), id: \.element.id) { index, item in
@@ -513,7 +527,7 @@ struct ExpensesHomeView: View {
                         }
                     }
                 }
-                .background(Journal.paper, in: RoundedRectangle(cornerRadius: 20))
+                .background(JournalPaper())
                 .shadow(color: Color.black.opacity(0.04), radius: 8, y: 3)
             }
         }
@@ -727,10 +741,8 @@ struct ExpensesHomeView: View {
             editingItem = item
         } label: {
             HStack(spacing: 12) {
-                Text(item.isIncome ? "💰" : ExpenseCategory.icon(for: item.category))
-                    .font(.title2)
-                    .frame(width: 40, height: 40)
-                    .background((item.isIncome ? Color.green : ExpenseCategory.color(for: item.category)).opacity(0.16), in: RoundedRectangle(cornerRadius: 10))
+                JournalIllustration(category: item.category, title: item.title, income: item.isIncome)
+                    .frame(width: 54, height: 44)
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.title)
@@ -967,7 +979,7 @@ struct StatsView: View {
                         Text("\(currency)\(total.formatted(.number.precision(.fractionLength(0...2))))")
                             .font(.system(.largeTitle, design: .serif).bold())
                     }.foregroundStyle(Journal.ink).padding(.vertical, 8)
-                }.listRowBackground(Journal.sun)
+                }.listRowBackground(JournalPaper())
 
                 if rangeMode == "month" {
                     mindfulAwarenessSection
@@ -1035,7 +1047,7 @@ struct StatsView: View {
                 }
             }
             .journalPage()
-            .navigationTitle("消費統計")
+            .navigationTitle("統計")
         }
     }
 
