@@ -457,19 +457,32 @@ struct ExpensesHomeView: View {
                     }.buttonStyle(.plain)
                 }
             }
-            VStack(spacing: 4) {
-                HStack { Image(systemName: "rays").foregroundStyle(.orange); Text("\(dayLabel)支出").font(.headline); Image(systemName: "rays").foregroundStyle(.orange) }
-                Text(formatMoney(total)).font(.system(.largeTitle, design: .serif).bold())
+            VStack(spacing: 10) {
+                HStack(alignment: .top, spacing: 8) {
+                    summaryAmount("\(dayLabel)支出", value: total)
+                    if Calendar.current.isDateInToday(selectedMonth) && (planEnabled || monthlyBudget > 0) {
+                        let left = planEnabled ? allocation.todayLeft : dailySafeAllowance - todayTotal
+                        Divider()
+                        summaryAmount(left < 0 ? "今日超額" : "今日可用餘額", value: abs(left))
+                    }
+                }
                 if Calendar.current.isDateInToday(selectedMonth) && planEnabled {
                     Text("今日建議上限  \(formatMoney(allocation.daily))").font(.subheadline)
-                    Text(allocation.todayLeft >= 0 ? "今日尚餘  \(formatMoney(allocation.todayLeft))" : "今日超額  \(formatMoney(-allocation.todayLeft))").font(.subheadline)
-                } else if Calendar.current.isDateInToday(selectedMonth) && monthlyBudget > 0 {
-                    let left = dailySafeAllowance - todayTotal
-                    Text("\(left >= 0 ? "今日餘額" : "今日超額")  \(formatMoney(abs(left)))").font(.subheadline)
                 }
-            }.foregroundStyle(Journal.ink).padding(16).frame(maxWidth: .infinity)
+            }.foregroundStyle(Journal.ink).padding(.vertical, 16)
                 .overlay(alignment: .bottom) { Divider() }
         }
+    }
+
+    private func summaryAmount(_ label: String, value: Double) -> some View {
+        VStack(spacing: 6) {
+            Text(label).font(.headline)
+            Text(formatMoney(value))
+                .font(.system(.title, design: .serif).bold())
+                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
     }
 
     private var compactFilterStrip: some View {
