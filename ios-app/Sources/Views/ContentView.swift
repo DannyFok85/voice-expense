@@ -140,11 +140,12 @@ struct ContentView: View {
     private func applyDueRecurringBills() {
         let cal = Calendar.current
         let now = Date.now
+        let lastDay = cal.range(of: .day, in: .month, for: now)?.count ?? 28
         let currentDay = cal.component(.day, from: now)
         let ym = Self.monthKey(for: now)
 
         var inserted = false
-        for bill in recurringBills where bill.isEnabled && bill.lastAppliedMonth != ym && currentDay >= bill.dayOfMonth {
+        for bill in recurringBills where bill.isEnabled && bill.lastAppliedMonth != ym && currentDay >= min(lastDay, bill.dayOfMonth) {
             let item = ExpenseItem(
                 amount: bill.amount,
                 title: bill.title,
@@ -902,6 +903,9 @@ struct StatsView: View {
     @Binding var selectedMonth: Date
     @State private var rangeMode: String = "month"
 
+    @Query private var planBills: [RecurringExpense]
+    @AppStorage("planEnabled") private var planEnabled = false
+
     private var activeExpenses: [ExpenseItem] {
         let cal = Calendar.current
         let onlySpending = allExpenses.filter { !$0.isIncome }
@@ -1042,7 +1046,12 @@ struct StatsView: View {
         let currentDay = cal.isDate(selectedMonth, equalTo: .now, toGranularity: .month)
             ? cal.component(.day, from: .now)
             : daysInMonth
-        let dailyLimit = monthlyBudget / Double(max(1, daysInMonth))
+        let currentPlan = planEnabled && cal.isDate(selectedMonth, equalTo: .now, toGranularity: .month)
+        let limit = currentPlan ? MonthlyAllocation.current(bills: planBills, entries: allExpenses).limit : monthlyBudget
+        let dailyLimit = limit / Double(max(1, daysInMonth))
+        let everyday = currentPlan ? activeExpenses.filter { !$0.isFixedPayment } : activeExpenses
+        let everydayByDay = Dictionary(grouping: everyday) { cal.component(.day, from: $0.createdAt) }
+            .mapValues { $0.spendingTotal }
         let spendByDayNum: [Int: Double] = Dictionary(grouping: activeExpenses) {
             cal.component(.day, from: $0.createdAt)
         }.mapValues { $0.reduce(0) { $0 + $1.amount } }
@@ -1071,7 +1080,7 @@ struct StatsView: View {
                         let isFuture = day > currentDay
                         let dotColor: Color = isFuture
                             ? Color.secondary.opacity(0.15)
-                            : (spent == 0 ? Color.green.opacity(0.75) : (spent <= dailyLimit ? Color.cyan.opacity(0.75) : Color.red.opacity(0.8)))
+                            : (spent == 0 ? Color.green.opacity(0.75) : ((everydayByDay[day] ?? 0) <= dailyLimit ? Color.cyan.opacity(0.75) : Color.red.opacity(0.8)))
                         Text("\(day)")
                             .font(.system(size: 10, weight: .semibold, design: .rounded))
                             .frame(maxWidth: .infinity)
@@ -1510,7 +1519,7 @@ struct AddRecurringBillSheet: View {
                     }
                 }
                 Toggle("啟用帳單", isOn: $enabled)
-                Stepper("每月 \(dayOfMonth) 號自動入帳", value: $dayOfMonth, in: 1...28)
+                Stepper("每月 \(dayOfMonth) 號自動入帳", value: $dayOfMonth, in: 1...31)
             }
             .journalPage()
             .navigationTitle(bill == nil ? "新增固定帳單" : "編輯固定帳單")

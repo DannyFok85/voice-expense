@@ -45,6 +45,10 @@ final class ExpenseItem {
     }
 }
 
+extension ExpenseItem {
+    var isFixedPayment: Bool { source == "recurring" || source.hasPrefix("recurring:") }
+}
+
 extension Array where Element == ExpenseItem {
     func entries(on day: Date, calendar: Calendar = .current) -> [ExpenseItem] {
         filter { calendar.isDate($0.createdAt, inSameDayAs: day) }
@@ -77,7 +81,7 @@ final class RecurringExpense {
         self.title = title
         self.amount = (amount * 100).rounded() / 100
         self.category = category
-        self.dayOfMonth = max(1, min(28, dayOfMonth))
+        self.dayOfMonth = max(1, min(31, dayOfMonth))
         self.lastAppliedMonth = lastAppliedMonth
         self.isEnabled = isEnabled
     }
@@ -208,7 +212,7 @@ struct MonthlyAllocation {
         let current = entries.filter {
             !$0.isIncome && calendar.isDate($0.createdAt, equalTo: date, toGranularity: .month)
         }
-        let payments = current.filter { $0.source == "recurring" || $0.source.hasPrefix("recurring:") }
+        let payments = current.filter { $0.isFixedPayment }
         var unpaid = payments
         var reserved = 0.0
         for bill in bills where bill.isEnabled {
