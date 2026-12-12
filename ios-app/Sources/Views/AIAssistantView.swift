@@ -128,7 +128,11 @@ final class VoiceInputManager: ObservableObject {
 
 struct AIAssistantView: View {
     @Query(sort: \ExpenseItem.createdAt, order: .reverse) private var allExpenses: [ExpenseItem]
-    @AppStorage("monthlyBudget") private var monthlyBudget: Double = 5000
+    @AppStorage("monthlyBudget") private var manualBudget: Double = 5000
+    @Query private var bills: [RecurringExpense]
+    private var monthlyBudget: Double {
+        UserDefaults.standard.bool(forKey: "planEnabled") ? MonthlyAllocation.current(bills: bills, entries: allExpenses).ledgerBudget : manualBudget
+    }
     @AppStorage("currency") private var currency: String = "HK$"
     @AppStorage("useCloudAI") private var useCloudAI: Bool = false
     @AppStorage("aiServerURL") private var aiServerURL: String = "https://nova-satisfied-assumptions-genetics.trycloudflare.com"
@@ -183,7 +187,7 @@ struct AIAssistantView: View {
                                     .foregroundStyle(Color.white)
                                     .frame(width: 76, height: 76)
                                     .background(
-                                        LinearGradient(colors: [Journal.wine, .brown], startPoint: .topLeading, endPoint: .bottomTrailing),
+                                        LinearGradient(colors: [Journal.leaf, .teal], startPoint: .topLeading, endPoint: .bottomTrailing),
                                         in: Circle()
                                     )
                                     .shadow(color: Journal.accent.opacity(0.35), radius: 14, y: 6)
@@ -359,7 +363,7 @@ struct AIAssistantView: View {
             .foregroundStyle(Color.white)
             .frame(width: 30, height: 30)
             .background(
-                LinearGradient(colors: [Journal.wine, .brown], startPoint: .topLeading, endPoint: .bottomTrailing),
+                LinearGradient(colors: [Journal.leaf, .teal], startPoint: .topLeading, endPoint: .bottomTrailing),
                 in: Circle()
             )
     }

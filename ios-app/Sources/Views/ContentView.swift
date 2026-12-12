@@ -5,21 +5,23 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum Journal {
-    static let wine = Color(red: 0.45, green: 0.08, blue: 0.14)
+    static let leaf = Color(red: 0.13, green: 0.40, blue: 0.25)
+    static let sun = Color(red: 1.00, green: 0.87, blue: 0.43)
+    static let ink = Color(red: 0.13, green: 0.20, blue: 0.14)
     static let paper = Color(uiColor: UIColor { t in
-        t.userInterfaceStyle == .dark ? UIColor(red: 0.15, green: 0.10, blue: 0.09, alpha: 1) : UIColor(red: 0.97, green: 0.88, blue: 0.74, alpha: 1)
+        t.userInterfaceStyle == .dark ? UIColor.secondarySystemBackground : UIColor(red: 1, green: 0.99, blue: 0.95, alpha: 1)
     })
     static let accent = Color(uiColor: UIColor { t in
-        t.userInterfaceStyle == .dark ? UIColor(red: 1, green: 0.65, blue: 0.55, alpha: 1) : UIColor(red: 0.45, green: 0.08, blue: 0.14, alpha: 1)
+        t.userInterfaceStyle == .dark ? UIColor.systemMint : UIColor(red: 0.13, green: 0.40, blue: 0.25, alpha: 1)
     })
 }
 
 extension View {
     func journalPage() -> some View {
         self.scrollContentBackground(.hidden).background(Journal.paper)
-            .toolbarBackground(Journal.wine, for: .navigationBar)
+            .toolbarBackground(Journal.sun, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbarColorScheme(.light, for: .navigationBar)
     }
 }
 
@@ -88,9 +90,9 @@ struct ContentView: View {
         .sheet(isPresented: $showOnboarding) {
             OnboardingView()
         }
-        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in refreshDay() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in refreshDay(); applyDueRecurringBills() }
         .onChange(of: scenePhase) { _, newPhase in
-            if newPhase == .active { refreshDay() }
+            if newPhase == .active { refreshDay(); applyDueRecurringBills() }
             if newPhase == .background && requireFaceID {
                 isUnlocked = false
             } else if newPhase == .active && requireFaceID && !isUnlocked {
@@ -148,7 +150,7 @@ struct ContentView: View {
                 title: bill.title,
                 category: bill.category,
                 rawText: "固定帳單自動入帳",
-                source: "recurring",
+                source: "recurring:" + bill.id.uuidString,
                 createdAt: now,
                 tag: "家庭"
             )
@@ -176,6 +178,16 @@ struct ExpensesHomeView: View {
     @AppStorage("currency") private var currency: String = "HK$"
     @AppStorage("hideAmounts") private var hideAmounts: Bool = false
 
+    @Query private var planBills: [RecurringExpense]
+    @AppStorage("planEnabled") private var planEnabled = false
+    @AppStorage("planIncome") private var planIncome = 0.0
+    @AppStorage("planSaving") private var planSaving = 0.0
+    @AppStorage("planRate") private var planRate = 0.0
+    @AppStorage("planPercentage") private var planPercentage = false
+    private var allocation: MonthlyAllocation {
+        MonthlyAllocation(income: planIncome, saving: planPercentage ? planRate : planSaving,
+                          percentage: planPercentage, bills: planBills, entries: allExpenses)
+    }
     @Binding var selectedMonth: Date
     @State private var quickInput: String = ""
     @State private var selectedCategory: String = "全部"
@@ -247,6 +259,11 @@ struct ExpensesHomeView: View {
             ScrollView {
                 VStack(spacing: 18) {
                     heroBudgetCard
+                    NavigationLink(destination: MonthlyPlanView()) {
+                        Label("每月規劃", systemImage: "sun.max.fill")
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                    }.font(.subheadline.bold())
                     compactFilterStrip
                     expenseFeedCard
                 }
@@ -423,19 +440,22 @@ struct ExpensesHomeView: View {
                             Text(String(Calendar.current.component(.day, from: day))).font(.headline)
                         }.frame(maxWidth: .infinity, minHeight: 50)
                             .foregroundStyle(active ? Color.white : Color.primary)
-                            .background(active ? Journal.wine : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+                            .background(active ? Journal.leaf : Color.clear, in: RoundedRectangle(cornerRadius: 9))
                     }.buttonStyle(.plain)
                 }
             }
             VStack(spacing: 4) {
                 Text("\(dayLabel)支出").font(.headline)
                 Text(formatMoney(total)).font(.system(.largeTitle, design: .serif).bold())
-                if Calendar.current.isDateInToday(selectedMonth) && monthlyBudget > 0 {
+                if Calendar.current.isDateInToday(selectedMonth) && planEnabled {
+                    Text("今日建議上限  \(formatMoney(allocation.daily))").font(.subheadline)
+                    Text(allocation.todayLeft >= 0 ? "今日尚餘  \(formatMoney(allocation.todayLeft))" : "今日超額  \(formatMoney(-allocation.todayLeft))").font(.subheadline)
+                } else if Calendar.current.isDateInToday(selectedMonth) && monthlyBudget > 0 {
                     let left = dailySafeAllowance - todayTotal
                     Text("\(left >= 0 ? "今日餘額" : "今日超額")  \(formatMoney(abs(left)))").font(.subheadline)
                 }
-            }.foregroundStyle(.white).padding(16).frame(maxWidth: .infinity)
-                .background(Journal.wine, in: RoundedRectangle(cornerRadius: 14))
+            }.foregroundStyle(Journal.ink).padding(16).frame(maxWidth: .infinity)
+                .background(Journal.sun, in: RoundedRectangle(cornerRadius: 14))
         }
     }
 
@@ -942,8 +962,8 @@ struct StatsView: View {
                         Text("\(rangeTitle)支出").font(.headline)
                         Text("\(currency)\(total.formatted(.number.precision(.fractionLength(0...2))))")
                             .font(.system(.largeTitle, design: .serif).bold())
-                    }.foregroundStyle(.white).padding(.vertical, 8)
-                }.listRowBackground(Journal.wine)
+                    }.foregroundStyle(Journal.ink).padding(.vertical, 8)
+                }.listRowBackground(Journal.sun)
 
                 if rangeMode == "month" {
                     mindfulAwarenessSection
@@ -1232,8 +1252,9 @@ struct SettingsView: View {
                 }
 
                 Section("預算與幣別") {
+                    NavigationLink("每月規劃", destination: MonthlyPlanView())
                     HStack {
-                        Text("每月預算")
+                        Text("手動月預算")
                         Spacer()
                         TextField("5000", value: $monthlyBudget, format: .number)
                             .keyboardType(.numberPad)
@@ -1460,10 +1481,27 @@ struct AddRecurringBillSheet: View {
     @State private var category = "居住"
     @State private var dayOfMonth = 1
 
+    let bill: RecurringExpense?
+    @State private var enabled: Bool
+
+    init(bill: RecurringExpense? = nil) {
+        self.bill = bill
+        _title = State(initialValue: bill?.title ?? "")
+        _amount = State(initialValue: bill?.amount ?? 0)
+        _category = State(initialValue: bill?.category ?? "居住")
+        _dayOfMonth = State(initialValue: bill?.dayOfMonth ?? 1)
+        _enabled = State(initialValue: bill?.isEnabled ?? true)
+    }
+
     var body: some View {
         NavigationStack {
             Form {
-                TextField("帳單名稱（例如：電話費、Netflix）", text: $title)
+                Menu("選擇常見開支") {
+                    ForEach(["屋租", "車位租金", "貸款供款", "子女學費", "水電網費", "信用卡還款", "保險"], id: \.self) { name in
+                        Button(name) { title = name }
+                    }
+                }
+                TextField("帳單名稱", text: $title)
                 TextField("金額", value: $amount, format: .number)
                     .keyboardType(.decimalPad)
                 Picker("分類", selection: $category) {
@@ -1471,9 +1509,11 @@ struct AddRecurringBillSheet: View {
                         Text("\(cat.icon) \(cat.rawValue)").tag(cat.rawValue)
                     }
                 }
+                Toggle("啟用帳單", isOn: $enabled)
                 Stepper("每月 \(dayOfMonth) 號自動入帳", value: $dayOfMonth, in: 1...28)
             }
-            .navigationTitle("新增固定帳單")
+            .journalPage()
+            .navigationTitle(bill == nil ? "新增固定帳單" : "編輯固定帳單")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -1481,13 +1521,17 @@ struct AddRecurringBillSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("儲存") {
-                        let bill = RecurringExpense(
-                            title: title.trimmingCharacters(in: .whitespaces),
-                            amount: amount,
-                            category: category,
-                            dayOfMonth: dayOfMonth
-                        )
-                        context.insert(bill)
+                        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if let bill {
+                            bill.title = name
+                            bill.amount = (amount * 100).rounded() / 100
+                            bill.category = category
+                            bill.dayOfMonth = dayOfMonth
+                            bill.isEnabled = enabled
+                        } else {
+                            context.insert(RecurringExpense(title: name, amount: amount, category: category,
+                                dayOfMonth: dayOfMonth, isEnabled: enabled))
+                        }
                         dismiss()
                     }
                     .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty || amount <= 0)

@@ -4,6 +4,12 @@ import SwiftData
 
 @MainActor
 enum ExpenseStore {
+    static func allocation(_ context: ModelContext, _ entries: [ExpenseItem]) -> MonthlyAllocation? {
+        guard UserDefaults.standard.bool(forKey: "planEnabled"),
+              let bills = try? context.fetch(FetchDescriptor<RecurringExpense>()) else { return nil }
+        return MonthlyAllocation.current(bills: bills, entries: entries)
+    }
+
     static let sharedContainer: ModelContainer = {
         let schema = Schema([ExpenseItem.self, RecurringExpense.self])
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
@@ -56,7 +62,7 @@ struct RecordExpenseIntent: AppIntent {
         if OfflineFinanceQA.isQuestion(trimmed) {
             let all = (try? context.fetch(FetchDescriptor<ExpenseItem>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)]))) ?? []
             let budget = UserDefaults.standard.double(forKey: "monthlyBudget")
-            let activeBudget = budget > 0 ? budget : 5000
+            let activeBudget = ExpenseStore.allocation(context, all)?.ledgerBudget ?? (budget > 0 ? budget : 5000)
             if DirectAIService.hasAPIKey,
                let directReply = await DirectAIService.ask(question: trimmed, allExpenses: all, monthlyBudget: activeBudget, currency: currency) {
                 return .result(value: directReply, dialog: IntentDialog("\(directReply)"))
@@ -118,7 +124,7 @@ struct RecordExpenseIntent: AppIntent {
         let dayOfMonth = max(1, cal.component(.day, from: .now))
         let remainingDays = max(1, daysInMonth - dayOfMonth + 1)
         let dailySafe = max(0, (activeBudget - (monthSpend - todaySpend)) / Double(remainingDays))
-        let todayLeft = dailySafe - todaySpend
+        let todayLeft = ExpenseStore.allocation(context, allNow)?.todayLeft ?? (dailySafe - todaySpend)
         let quotaHint = todayLeft >= 0
             ? "今日仲有 \(currency)\(formatAmt(todayLeft)) 額度。"
             : "今日已超出安全額度 \(currency)\(formatAmt(abs(todayLeft)))，下一筆忍忍手！"
@@ -191,7 +197,7 @@ struct QueryExpenseIntent: AppIntent {
 
         let currency = UserDefaults.standard.string(forKey: "currency") ?? "HK$"
         let budget = UserDefaults.standard.double(forKey: "monthlyBudget")
-        let activeBudget = budget > 0 ? budget : 5000
+        let activeBudget = ExpenseStore.allocation(context, all)?.ledgerBudget ?? (budget > 0 ? budget : 5000)
         let remain = activeBudget - monthTotal
 
         let todayStr = todayTotal.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(todayTotal)) : String(format: "%.2f", todayTotal)
@@ -230,7 +236,7 @@ struct AskAIExpenseIntent: AppIntent {
 
         let currency = UserDefaults.standard.string(forKey: "currency") ?? "HK$"
         let budget = UserDefaults.standard.double(forKey: "monthlyBudget")
-        let activeBudget = budget > 0 ? budget : 5000
+        let activeBudget = ExpenseStore.allocation(context, all)?.ledgerBudget ?? (budget > 0 ? budget : 5000)
 
         // 100% Offline instant answer by default
         let useCloudAI = UserDefaults.standard.bool(forKey: "useCloudAI")

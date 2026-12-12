@@ -186,3 +186,56 @@ enum ExpenseCategory: String, CaseIterable, Identifiable {
         ExpenseCategory(rawValue: name)?.chartColor ?? .gray
     }
 }
+
+/// Current-month cash allocation. A posted bill replaces its reservation.
+struct MonthlyAllocation {
+    let fixed: Double
+    let savings: Double
+    let available: Double
+    let spent: Double
+    let todaySpent: Double
+    let daysLeft: Int
+    let postedFixed: Double
+
+    var limit: Double { max(0, available) }
+    var remaining: Double { limit - spent }
+    var daily: Double { max(0, (limit - (spent - todaySpent)) / Double(daysLeft)) }
+    var todayLeft: Double { daily - todaySpent }
+    var ledgerBudget: Double { limit + postedFixed }
+
+    init(income: Double, saving: Double, percentage: Bool, bills: [RecurringExpense],
+         entries: [ExpenseItem], date: Date = .now, calendar: Calendar = .current) {
+        let current = entries.filter {
+            !$0.isIncome && calendar.isDate($0.createdAt, equalTo: date, toGranularity: .month)
+        }
+        let payments = current.filter { $0.source == "recurring" || $0.source.hasPrefix("recurring:") }
+        var unpaid = payments
+        var reserved = 0.0
+        for bill in bills where bill.isEnabled {
+            let match = unpaid.firstIndex { entry in
+                entry.source == "recurring:" + bill.id.uuidString ||
+                (entry.source == "recurring" && entry.title == bill.title && entry.amount == bill.amount)
+            }
+            if let match { reserved += unpaid.remove(at: match).amount }
+            else { reserved += bill.amount }
+        }
+        fixed = reserved + unpaid.spendingTotal
+        let afterBills = max(0, income - fixed)
+        savings = percentage ? (afterBills * min(100, max(0, saving))).rounded() / 100 : max(0, saving)
+        available = income - fixed - savings
+        postedFixed = payments.spendingTotal
+        spent = current.spendingTotal - postedFixed
+        todaySpent = current.entries(on: date, calendar: calendar).spendingTotal -
+            payments.entries(on: date, calendar: calendar).spendingTotal
+        daysLeft = max(1, (calendar.range(of: .day, in: .month, for: date)?.count ?? 30) -
+                       calendar.component(.day, from: date) + 1)
+    }
+
+    static func current(bills: [RecurringExpense], entries: [ExpenseItem]) -> MonthlyAllocation {
+        let defaults = UserDefaults.standard
+        let percentage = defaults.bool(forKey: "planPercentage")
+        return MonthlyAllocation(income: defaults.double(forKey: "planIncome"),
+            saving: defaults.double(forKey: percentage ? "planRate" : "planSaving"), percentage: percentage,
+            bills: bills, entries: entries)
+    }
+}

@@ -82,6 +82,21 @@ struct TestRunner {
         assertEqual(yesterday.count, 3, "Three entries on Dec 11")
         assertEqual(yesterday.spendingTotal, 153, "Dec 11 spending")
         assertEqual(entries.spendingTotal, 228, "Combined spending")
+        let rent = RecurringExpense(title: "Rent", amount: 16000)
+        let payment = ExpenseItem(amount: 16000, title: "Rent", source: "recurring:" + rent.id.uuidString, createdAt: midnight)
+        let plan = MonthlyAllocation(income: 30000, saving: 8000, percentage: false,
+            bills: [rent], entries: entries + [payment], date: midnight, calendar: calendar)
+        assertEqual(plan.limit, 6000, "Reserve bills and savings")
+        assertEqual(plan.spent, 228, "Fixed payment must not consume day-to-day budget")
+        assertEqual(plan.daysLeft, 20, "Include selected day")
+        assertEqual(plan.daily, 5847.0 / 20, "Daily allowance after yesterday")
+        let forecast = MonthlyAllocation(income: 30000, saving: 50, percentage: true,
+            bills: [rent], entries: entries, date: midnight, calendar: calendar)
+        assertEqual(forecast.limit, 7000, "Save half of post-bill income before bill falls due")
+        let deficit = MonthlyAllocation(income: 10000, saving: 500, percentage: false,
+            bills: [rent], entries: [], date: midnight, calendar: calendar)
+        assertEqual(deficit.available, -6500, "Expose shortfall")
+        assertEqual(deficit.daily, 0, "No new spending allowance when in deficit")
         print("ALL_AUTOMATED_TESTS_PASSED")
     }
 }
