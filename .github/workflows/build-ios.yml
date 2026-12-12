@@ -58,3 +58,25 @@ jobs:
         with:
           name: VoiceExpense-iOS-IPA
           path: ios-app/VoiceExpense.ipa
+
+      - name: Check journal bars on iPhone Simulator
+        timeout-minutes: 12
+        working-directory: ios-app
+        run: |
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for runtime,ds in reversed(list(json.load(sys.stdin)["devices"].items())) if ".iOS-" in runtime for d in ds if d["name"].startswith("iPhone")))')
+          xcrun simctl boot "$device"
+          xcodebuild -project VoiceExpense.xcodeproj -scheme VoiceExpense -configuration Release -destination "id=$device" -derivedDataPath simulator CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/simulator-build.log" || { tail -80 "$RUNNER_TEMP/simulator-build.log"; exit 1; }
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl ui "$device" appearance light
+          xcrun simctl install "$device" simulator/Build/Products/Release-iphonesimulator/VoiceExpense.app
+          xcrun simctl launch "$device" com.voiceexpense.app -hasSeenOnboarding YES
+          sleep 8
+          xcrun simctl io "$device" screenshot journal-bars.png
+          swift Tests/check_journal_bars.swift journal-bars.png
+
+      - name: Upload journal screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: journal-simulator
+          path: ios-app/journal-bars.png

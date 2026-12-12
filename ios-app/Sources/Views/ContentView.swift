@@ -6,7 +6,13 @@ import UniformTypeIdentifiers
 
 enum Journal {
     static let blue = Color(red: 0.02, green: 0.34, blue: 0.77)
-    static let cloth = ImagePaint(image: Image("bookcloth"), scale: 0.6)
+    // System bars accept a UIKit-backed color on both standard and scroll-edge appearances.
+    static let cover: Color = {
+        guard let tile = UIImage(named: "bookcloth") else {
+            return Color(red: 0.26, green: 0.70, blue: 1)
+        }
+        return Color(uiColor: UIColor(patternImage: tile))
+    }()
     static let sun = Color(red: 1.00, green: 0.87, blue: 0.43)
     static let ink = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .white : UIColor(red: 0.04, green: 0.12, blue: 0.35, alpha: 1) })
     static let paper = Color(uiColor: UIColor { t in
@@ -33,10 +39,10 @@ extension View {
             .fontDesign(.serif)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Image("ribbon").resizable().frame(width: 18, height: 34).accessibilityHidden(true) } }
-            .toolbarBackground(Journal.cloth, for: .tabBar)
+            .toolbarBackground(Journal.cover, for: .tabBar)
             .toolbarBackground(.visible, for: .tabBar)
             .toolbarColorScheme(.light, for: .tabBar)
-            .toolbarBackground(Journal.cloth, for: .navigationBar)
+            .toolbarBackground(Journal.cover, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.light, for: .navigationBar)
     }
